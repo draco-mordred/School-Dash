@@ -8,6 +8,7 @@ import DepartmentLogbookEntryModel from "../models/departmentLogbookEntry";
 import { resolveDepartmentFromLabels, resolveDepartmentFromUnitCode } from "../utils/departmentResolution";
 import {
   decideLogbookSigner,
+  isGradeAuthority,
   isValidLogbookGrade,
   defaultPagesForDepartment,
   logbookEntriesToCsv,
@@ -302,8 +303,8 @@ export class DepartmentLogbookService {
   }
 
   async signEntry(entryId: string, actor: { _id?: string; role?: string; name?: string }, note?: string, grade?: string) {
-    if (!this.assertStaff(actor.role)) {
-      return { success: false as const, error: "Only clinical/teaching staff or admins can sign logbook activities." };
+    if (!isGradeAuthority(actor.role)) {
+      return { success: false as const, error: "Only the department consultant, teacher, or resident (or an admin) can grade logbook activities." };
     }
     if (!mongoose.Types.ObjectId.isValid(String(entryId))) {
       return { success: false as const, error: "Invalid entry id." };
@@ -359,8 +360,8 @@ export class DepartmentLogbookService {
     payload: { grade?: string; comment?: string },
     actor: { _id?: string; role?: string; name?: string }
   ) {
-    if (!this.assertStaff(actor.role)) {
-      return { success: false as const, error: "Only clinical/teaching staff or admins can grade a logbook." };
+    if (!isGradeAuthority(actor.role)) {
+      return { success: false as const, error: "Only the department consultant, teacher, or resident (or an admin) can grade a logbook." };
     }
     if (!mongoose.Types.ObjectId.isValid(String(templateId)) || !mongoose.Types.ObjectId.isValid(String(studentId))) {
       return { success: false as const, error: "Invalid logbook or student id." };

@@ -274,11 +274,7 @@ export const sidebardata = {
       icon: BookOpen,
       roles: ["student"],
       items: [
-        { title: "Overview", url: "/logbook-entries" },
-        { title: "Submit Entries", url: "/clinical-activities" },
-        { title: "Pending Approvals", url: "/student/logbook/pending" },
-        { title: "Approved Entries", url: "/student/logbook/approved" },
-        { title: "Statistics", url: "/student/logbook/statistics" },
+        { title: "My Logbook", url: "/student/logbook" }, // PR B5 — new simplified per-department logbook
       ],
     },
 
@@ -288,12 +284,8 @@ export const sidebardata = {
       icon: BookOpen,
       roles: ["teacher", "unitconsultant", "unitresident", "admin"],
       items: [
-        { title: "Overview", url: "/logbook-supervision" },
-        { title: "Department Logbooks", url: "/department-logbooks" }, // PR B4
-        { title: "Submissions", url: "/logbook-submissions" },
-        { title: "Incoming Entries", url: "/logbook-incoming" },
+        { title: "Department Logbooks", url: "/department-logbooks" }, // PR B4/B5 — new simplified layout
         { title: "Logbook & Team Schedule", url: "/clinical-rotations/logbook-settings", roles: ["teacher", "unitconsultant", "unitresident", "admin"] },
-        { title: "Statistics", url: "/student/logbook/statistics" },
       ],
     },
 

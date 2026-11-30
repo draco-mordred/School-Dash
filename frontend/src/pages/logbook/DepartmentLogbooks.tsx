@@ -93,6 +93,8 @@ export default function DepartmentLogbooks() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const isStaff = isAdmin || ["teacher", "unitconsultant", "unitresident"].includes(String(user?.role ?? ""));
+  // PR B5 — grading (sign + overall) is done by the top 3: consultant, teacher, resident. Admin override.
+  const canGrade = isAdmin || ["unitconsultant", "teacher", "unitresident"].includes(String(user?.role ?? ""));
 
   const [tab, setTab] = useState<"logbooks" | "pending">("logbooks");
   const [templates, setTemplates] = useState<LogbookTemplate[]>([]);
@@ -412,9 +414,11 @@ export default function DepartmentLogbooks() {
                     <Button size="sm" variant="outline" onClick={() => exportBook(book)}>
                       <Download className="mr-2 h-4 w-4" /> Export CSV
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => { setGradingBook(book); setOverallStudentId(""); setOverallGrade(""); setOverallComment(""); }}>
-                      <Award className="mr-2 h-4 w-4" /> Overall grades
-                    </Button>
+                    {canGrade && (
+                      <Button size="sm" variant="outline" onClick={() => { setGradingBook(book); setOverallStudentId(""); setOverallGrade(""); setOverallComment(""); }}>
+                        <Award className="mr-2 h-4 w-4" /> Overall grades
+                      </Button>
+                    )}
                     {isAdmin && (
                       <>
                         <Button size="sm" variant="outline" onClick={() => setEditingBook({ ...book })}>
@@ -466,7 +470,7 @@ export default function DepartmentLogbooks() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Activities awaiting signature</CardTitle>
-            <CardDescription>Any clinical/teaching staff or admin can sign; supervisors have priority.</CardDescription>
+            <CardDescription>Grading (A-F per activity + overall) is coordinated by the department consultant, teacher and resident.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {pending.length === 0 ? (
@@ -490,9 +494,13 @@ export default function DepartmentLogbooks() {
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-2">
-                      <Button size="sm" onClick={() => { setSigningEntry(entry); setSignNote(""); setSignGrade(""); }}>
-                        <PenLine className="mr-2 h-4 w-4" /> Sign
-                      </Button>
+                      {canGrade ? (
+                        <Button size="sm" onClick={() => { setSigningEntry(entry); setSignNote(""); setSignGrade(""); }}>
+                          <PenLine className="mr-2 h-4 w-4" /> Sign & grade
+                        </Button>
+                      ) : (
+                        <span className="self-center text-xs text-muted-foreground">Consultant, teacher or resident grades this</span>
+                      )}
                       <Button size="sm" variant="outline" onClick={() => { setRejectingEntry(entry); setRejectReason(""); }}>
                         <X className="mr-2 h-4 w-4" /> Reject
                       </Button>

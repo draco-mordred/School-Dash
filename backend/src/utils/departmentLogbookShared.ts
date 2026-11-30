@@ -11,6 +11,16 @@ export function isValidLogbookGrade(g: unknown): g is LogbookGrade {
   return typeof g === "string" && (LOGBOOK_GRADES as readonly string[]).includes(g);
 }
 
+// PR B5 — grading authority (user-confirmed): grading (page + overall) is
+// coordinated by the department's highest-ranking staff and the next 2
+// subordinates: consultant -> teacher -> resident. Admins keep system override.
+export const GRADE_AUTHORITY_ROLES = ["unitconsultant", "teacher", "unitresident"] as const;
+
+export function isGradeAuthority(role?: string): boolean {
+  const r = String(role || "").toLowerCase();
+  return r === "admin" || (GRADE_AUTHORITY_ROLES as readonly string[]).includes(r);
+}
+
 export interface ResolvedSignerDecision {
   allowed: boolean;
   priority: boolean; // supervisor (or admin) priority — shown first in UI queues
