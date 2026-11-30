@@ -104,7 +104,12 @@ export const getStudentLogbook = async (req: Request, res: Response) => {
     try {
       const { studentId, rotationId } = (req as any).params;
 
-      const result = await activityLogbookService.getStudentLogbookAll(studentId, rotationId);
+      const departmentQuery = (req as any).query?.department;
+      const result = await activityLogbookService.getStudentLogbookAll(
+        studentId,
+        rotationId,
+        typeof departmentQuery === "string" && departmentQuery ? departmentQuery : undefined
+      );
       if (!result.success) {
         return res.status(400).json({ error: result.error });
       }
@@ -115,6 +120,31 @@ export const getStudentLogbook = async (req: Request, res: Response) => {
       return res.status(500).json({ error: "Failed to fetch logbook." });
     }
   };
+
+/**
+ * GET /activity-entries/student/:studentId/by-department
+ * Per-department logbook summary for a student (self or staff).
+ */
+export const getStudentLogbookByDepartment = async (req: Request, res: Response) => {
+  try {
+    const { studentId } = (req as any).params;
+    const user = (req as any).user;
+    if (!user) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    if (user.role === "student" && String(user._id) !== String(studentId)) {
+      return res.status(403).json({ error: "Students can only view their own logbook." });
+    }
+    const result = await activityLogbookService.getStudentLogbookByDepartment(studentId);
+    if (!result.success) {
+      return res.status(400).json({ error: result.error });
+    }
+    return res.status(200).json({ departments: result.departments });
+  } catch (error) {
+    console.error("Error fetching per-department logbook:", error);
+    return res.status(500).json({ error: "Failed to fetch per-department logbook." });
+  }
+};
 
 /**
  * POST /activity-entries/:entryId/approve

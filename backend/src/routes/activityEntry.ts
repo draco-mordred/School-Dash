@@ -5,6 +5,7 @@ import {
   getPendingEntries,
   getStudentLogbook,
   getStudentLogbookAll,
+  getStudentLogbookByDepartment,
   approveActivityEntry,
   rejectActivityEntry,
   getActivityEntry,
@@ -57,6 +58,12 @@ router.get("/logbook/:studentId/:rotationId", protect, getStudentLogbook);
  * Student-facing endpoints returning entries for all statuses
  */
 router.get("/student/:studentId", protect, getStudentLogbookAll);
+
+/**
+ * GET /activity-entries/student/:studentId/by-department
+ * Per-department logbook summary (PR B2) — MUST be registered before /:rotationId.
+ */
+router.get("/student/:studentId/by-department", protect, getStudentLogbookByDepartment);
 router.get("/student/:studentId/:rotationId", protect, getStudentLogbookAll);
 
 /**

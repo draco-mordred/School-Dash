@@ -6,6 +6,7 @@ import HospitalUnitModel from "../models/hospitalUnit";
 import type { IHospitalUnit } from "../models/hospitalUnit";
 import RotationPlan from "../models/rotationPlan";
 import mongoose from "mongoose";
+import { resolveDepartmentFromLabels } from "../utils/departmentResolution";
 
 export interface ActivitySubmissionPayload {
   student: string;
@@ -34,6 +35,8 @@ export interface ActivitySubmissionPayload {
   groupId?: string;
   groupLabel?: string;
   supervisorName?: string;
+  department?: string; // department code (e.g. OBG) — overrides label resolution
+  departmentName?: string; // department display name override
 }
 
 export class ActivityLogbookService {
@@ -380,11 +383,16 @@ export class ActivityLogbookService {
    */
   async getStudentLogbookAll(
     studentId: string,
-    rotationId?: string
+    rotationId?: string,
+    department?: string
   ): Promise<{ success: boolean; entries?: any[]; error?: string }> {
     try {
       const query: any = { student: studentId };
       if (rotationId) query.rotation = rotationId;
+      if (department) {
+        const escaped = String(department).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        query.department = { $regex: "^" + escaped + "$", $options: "i" };
+      }
 
       const entries = await ActivityEntryModel.find(query)
         .populate("unit", "name department umbrellaCategory")
@@ -397,6 +405,55 @@ export class ActivityLogbookService {
       return {
         success: false,
         error: error instanceof Error ? error.message : "Failed to fetch logbook.",
+      };
+    }
+  }
+
+  /**
+   * Per-department logbook summary for a student (PR B2).
+   * Groups ALL entries (any status) by the department stamped on the entry;
+   * entries without a department fall under "Unassigned".
+   */
+  async getStudentLogbookByDepartment(
+    studentId: string
+  ): Promise<{ success: boolean; departments?: any[]; error?: string }> {
+    try {
+      const entries = await ActivityEntryModel.find({ student: studentId })
+        .populate("unit", "name department code")
+        .sort({ entryDate: 1 })
+        .lean();
+
+      const buckets = new Map<string, any>();
+      for (const entry of (entries ?? []) as any[]) {
+        const key = String(entry.department || "UNASSIGNED").toUpperCase();
+        if (!buckets.has(key)) {
+          buckets.set(key, {
+            department: key === "UNASSIGNED" ? "" : key,
+            departmentName: key === "UNASSIGNED" ? "Unassigned" : String(entry.departmentName || ""),
+            counts: { total: 0, approved: 0, pending: 0, rejected: 0 },
+            hours: 0,
+          });
+        }
+        const bucket = buckets.get(key);
+        bucket.counts.total += 1;
+        const status = String(entry.approvalStatus || "pending");
+        if (bucket.counts[status] !== undefined) bucket.counts[status] += 1;
+        bucket.hours += Number(entry.hours || 0);
+        if (bucket.departmentName === "Unassigned" && entry.unit && entry.unit.department) {
+          bucket.departmentName = String(entry.unit.department);
+        }
+      }
+
+      const departments = Array.from(buckets.values()).map((b) => ({
+        ...b,
+        hours: Math.round(b.hours * 10) / 10,
+      }));
+      return { success: true, departments };
+    } catch (error) {
+      console.error("Error fetching per-department logbook:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Failed to fetch per-department logbook.",
       };
     }
   }
@@ -419,6 +476,8 @@ export class ActivityLogbookService {
     supervisorName?: string;
     supervisorGroupId?: string | null;
     supervisorGroupLabel?: string;
+    department?: string; // ClinicalAttendance department (free text)
+    unitLabel?: string; // ClinicalAttendance unit label (may embed unit code)
     clinicalRotation?: any;
     academicYear?: any;
     attendees: Array<{ student: any; status: string }>;
@@ -444,6 +503,11 @@ export class ActivityLogbookService {
       const supervisorName =
         session.supervisorName ||
         (typeof session.supervisor === "object" ? String(session.supervisor?.name ?? "") : "");
+      const departmentResolved = resolveDepartmentFromLabels(
+        session.department,
+        session.supervisorGroupLabel,
+        session.unitLabel
+      );
 
       const presentAttendees = (session.attendees ?? []).filter((attendee) =>
         ["present", "late"].includes(String(attendee.status ?? ""))
@@ -474,6 +538,8 @@ export class ActivityLogbookService {
           hours,
           groupId: session.supervisorGroupId ? String(session.supervisorGroupId) : "",
           groupLabel: session.supervisorGroupLabel || "",
+          department: departmentResolved?.code ?? "",
+          departmentName: departmentResolved?.name ?? "",
           supervisorName,
           source: "clinical_attendance",
           clinicalSessionId: session._id,
