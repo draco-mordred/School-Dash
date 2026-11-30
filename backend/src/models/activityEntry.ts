@@ -39,6 +39,8 @@ export interface IActivityEntry extends Document {
   groupId?: string; // clinical posting group id (supervisorGroupId)
   groupLabel?: string; // clinical posting group label (student's team)
   supervisorName?: string; // name of the supervisor it was submitted to / signed by
+  department?: string; // department code (e.g. OBG) — per-department logbook grouping
+  departmentName?: string; // department display name
   source: ActivityEntrySource; // manual submission vs auto from clinical attendance
   clinicalSessionId?: mongoose.Types.ObjectId; // ClinicalAttendance session (auto entries)
   autoSigned?: boolean; // attendance-tagged entries are signed by the supervisor's attendance list
@@ -121,6 +123,8 @@ const ActivityEntrySchema = new Schema<IActivityEntry>(
     groupId: { type: String, default: "" },
     groupLabel: { type: String, default: "" },
     supervisorName: { type: String, default: "" },
+    department: { type: String, default: "" }, // department code (e.g. OBG)
+    departmentName: { type: String, default: "" }, // department display name
     source: {
       type: String,
       enum: ["manual", "clinical_attendance"],
@@ -185,6 +189,7 @@ ActivityEntrySchema.index({ unit: 1, umbrellaCategory: 1 });
 ActivityEntrySchema.index({ approvalStatus: 1, supervisor: 1 });
 ActivityEntrySchema.index({ entryDate: 1, approvalStatus: 1 });
 ActivityEntrySchema.index({ student: 1, category: 1 });
+ActivityEntrySchema.index({ student: 1, department: 1, entryDate: -1 });
 ActivityEntrySchema.index({ clinicalSessionId: 1, student: 1 }, { unique: true, sparse: true });
 
 const ActivityEntryModel: Model<IActivityEntry> = mongoose.model<IActivityEntry>(
