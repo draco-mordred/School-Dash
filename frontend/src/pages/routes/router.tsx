@@ -44,6 +44,7 @@ import Procedures from "@/pages/Procedures";
 import ClinicalRotations from "@/pages/ClinicalRotations";
 import PostingLogbookSettings from "@/pages/PostingLogbookSettings";
 import PostingGenerationWizard from "@/pages/PostingGenerationWizard"; // PR C2
+import DepartmentLogbooks from "@/pages/logbook/DepartmentLogbooks"; // PR B4
 import MyResults from "@/pages/grades/MyResults"; // PR A1 (G1)
 import EligibilityAdmin from "@/pages/grades/EligibilityAdmin"; // PR A2 (G2)
 import ProgressionAdmin from "@/pages/grades/ProgressionAdmin"; // PR A3 (G3)
@@ -138,6 +139,14 @@ const MyResultsRoute = () => {
   const { user } = useAuth();
   if (user?.role !== "student") return <NotFound />;
   return <MyResults />;
+};
+
+// PR B4 — department logbooks management is staff + admin only
+const DepartmentLogbooksRoute = () => {
+  const { user } = useAuth();
+  const allowed = user?.role === "admin" || ["teacher", "unitconsultant", "unitresident"].includes(String(user?.role ?? ""));
+  if (!allowed) return <NotFound />;
+  return <DepartmentLogbooks />;
 };
 
 // PR A2 (G2) — eligibility & clearance management is admin-only
@@ -381,6 +390,10 @@ export const router = createBrowserRouter([
           {
             path: "clinical-rotations/logbook-settings",
             element: <PostingLogbookSettings />,
+          },
+          {
+            path: "department-logbooks",
+            element: <DepartmentLogbooksRoute />, // PR B4
           },
           {
             path: "clinical-rotations/posting-wizard",
