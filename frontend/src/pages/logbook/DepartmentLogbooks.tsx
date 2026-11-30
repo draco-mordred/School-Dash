@@ -655,7 +655,7 @@ export default function DepartmentLogbooks() {
           <Textarea placeholder="Optional note" value={signNote} onChange={(e) => setSignNote(e.target.value)} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setSigningEntry(null)}>Cancel</Button>
-            <Button onClick={signEntry} disabled={busy}>Sign &amp; grade</Button>
+            <Button onClick={signEntry} disabled={busy}>Sign & grade</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -664,27 +664,27 @@ export default function DepartmentLogbooks() {
       <Dialog open={!!gradingBook} onOpenChange={(open) => !open && setGradingBook(null)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[560px]">
           <DialogHeader><DialogTitle>Overall grades — {gradingBook?.title}</DialogTitle></DialogHeader>
-          <p className="text-xs text-muted-foreground">The overall grade is the final page of this logbook: it sums up the student&apos;s performance across all its activity pages.</p>
+          <p className="text-xs text-muted-foreground">The overall grade is the final page of this logbook: it sums up the student's performance across all its activity pages.</p>
           {(gradingBook?.overallAssessments || []).length > 0 && (
             <div className="space-y-1 rounded border p-2">
               {(gradingBook?.overallAssessments || []).map((oa, i) => (
                 <p key={i} className="text-xs">
-                  <span className="font-medium">{typeof oa.student === &quot;object&quot; &amp;&amp; oa.student ? (oa.student as any).name : &quot;Student&quot;}</span>{&quot; — &quot;}{oa.grade}
-                  {oa.comment ? &quot; · &quot; + oa.comment : &quot;&quot;}
-                  {oa.gradedByName ? &quot; · by &quot; + oa.gradedByName : &quot;&quot;}
+                  <span className="font-medium">{typeof oa.student === "object" && oa.student ? (oa.student as any).name : "Student"}</span>{" — "}{oa.grade}
+                  {oa.comment ? " · " + oa.comment : ""}
+                  {oa.gradedByName ? " · by " + oa.gradedByName : ""}
                 </p>
               ))}
             </div>
           )}
           <div className="space-y-2">
             <div className="space-y-1">
-              <label className=&quot;text-xs font-medium&quot;>Student ID (the student whose logbook to grade)</label>
-              <Input value={overallStudentId} onChange={(e) => setOverallStudentId(e.target.value)} placeholder=&quot;Paste the student&apos;s ID&quot; />
+              <label className="text-xs font-medium">Student ID (the student whose logbook to grade)</label>
+              <Input value={overallStudentId} onChange={(e) => setOverallStudentId(e.target.value)} placeholder="Paste the student's ID" />
             </div>
-            <div className=&quot;space-y-1&quot;>
-              <label className=&quot;text-xs font-medium&quot;>Overall grade (A-F)</label>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Overall grade (A-F)</label>
               <Select value={overallGrade} onValueChange={setOverallGrade}>
-                <SelectTrigger><SelectValue placeholder=&quot;Pick a grade&quot; /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Pick a grade" /></SelectTrigger>
                 <SelectContent>
                   {GRADES.map((g) => (
                     <SelectItem key={g} value={g}>{g}</SelectItem>
@@ -692,13 +692,13 @@ export default function DepartmentLogbooks() {
                 </SelectContent>
               </Select>
             </div>
-            <div className=&quot;space-y-1&quot;>
-              <label className=&quot;text-xs font-medium&quot;>Comment (optional)</label>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Comment (optional)</label>
               <Textarea value={overallComment} onChange={(e) => setOverallComment(e.target.value)} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant=&quot;outline&quot; onClick={() => setGradingBook(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setGradingBook(null)}>Cancel</Button>
             <Button onClick={saveOverallGrade} disabled={busy}>Save overall grade</Button>
           </DialogFooter>
         </DialogContent>
