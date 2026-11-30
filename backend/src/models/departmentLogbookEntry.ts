@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import type { LogbookGrade } from "../utils/departmentLogbookShared";
 
 // PR B3 — one filled logbook page activity. A student fills a page (an
 // "activity collection block") of their department logbook; each filled
@@ -19,6 +20,7 @@ export interface ILogbookPageSignature {
   signedByRole: string;
   signedAt: Date;
   note?: string;
+  grade?: LogbookGrade; // A-F performance grade for this page activity
 }
 
 export interface IDepartmentLogbookEntry extends Document {
@@ -57,6 +59,7 @@ const LogbookPageSignatureSchema = new Schema<ILogbookPageSignature>(
     signedByRole: { type: String, default: "" },
     signedAt: { type: Date, default: Date.now },
     note: { type: String, default: "" },
+    grade: { type: String, enum: ["A", "B", "C", "D", "E", "F"], default: null },
   },
   { _id: false }
 );

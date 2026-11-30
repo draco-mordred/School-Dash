@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { BookOpen, Download, FilePlus2, Pencil, PenLine, Trash2, X } from "lucide-react";
+import { Award, BookOpen, Download, FilePlus2, Pencil, PenLine, Trash2, X } from "lucide-react";
 
 // PR B4 — per-department logbooks: staff/admin management UI.
 // Logbooks as cards, pages as editable sections (activity collection blocks),
@@ -49,6 +49,15 @@ interface LogbookPage {
   active: boolean;
 }
 
+interface OverallAssessment {
+  _id?: string;
+  student?: { _id?: string; name?: string } | string | null;
+  grade: string;
+  comment?: string;
+  gradedByName?: string;
+  gradedAt?: string;
+}
+
 interface LogbookTemplate {
   _id: string;
   department: string;
@@ -56,6 +65,7 @@ interface LogbookTemplate {
   title: string;
   description?: string;
   pages: LogbookPage[];
+  overallAssessments?: OverallAssessment[];
 }
 
 interface PageEntryValue { key: string; label?: string; value: string }
@@ -74,6 +84,8 @@ interface PendingEntry {
 const ACTIVITY_TYPES = [
   "clerking", "ward_round", "clinic", "theatre", "call_duty", "other",
 ];
+
+const GRADES = ["A", "B", "C", "D", "E", "F"];
 
 const EMPTY_FIELD: PageField = { key: "", label: "", type: "text", required: false };
 
@@ -102,6 +114,11 @@ export default function DepartmentLogbooks() {
 
   const [signingEntry, setSigningEntry] = useState<PendingEntry | null>(null);
   const [signNote, setSignNote] = useState("");
+  const [signGrade, setSignGrade] = useState("");
+  const [gradingBook, setGradingBook] = useState<LogbookTemplate | null>(null);
+  const [overallStudentId, setOverallStudentId] = useState("");
+  const [overallGrade, setOverallGrade] = useState("");
+  const [overallComment, setOverallComment] = useState("");
   const [rejectingEntry, setRejectingEntry] = useState<PendingEntry | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
@@ -273,14 +290,44 @@ export default function DepartmentLogbooks() {
     }
   };
 
-  const signEntry = async () => {
-    if (!signingEntry) return;
+  const saveOverallGrade = async () => {
+    if (!gradingBook) return;
+    if (!overallStudentId.trim() || !overallGrade) {
+      toast.error("A student ID and a grade from A to F are required.");
+      return;
+    }
     setBusy(true);
     try {
-      await api.post("/department-logbooks/entries/" + signingEntry._id + "/sign", { note: signNote });
-      toast.success("Activity signed.");
+      await api.post(
+        "/department-logbooks/templates/" + gradingBook._id + "/students/" + overallStudentId.trim() + "/overall-grade",
+        { grade: overallGrade, comment: overallComment.trim() }
+      );
+      toast.success("Overall grade saved — students see it as the final page of their logbook.");
+      setGradingBook(null);
+      setOverallStudentId("");
+      setOverallGrade("");
+      setOverallComment("");
+      loadTemplates();
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || "Failed to save the overall grade.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const signEntry = async () => {
+    if (!signingEntry) return;
+    if (!signGrade) {
+      toast.error("Pick a grade from A to F for this activity.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post("/department-logbooks/entries/" + signingEntry._id + "/sign", { note: signNote, grade: signGrade });
+      toast.success("Activity signed and graded.");
       setSigningEntry(null);
       setSignNote("");
+      setSignGrade("");
       loadPending();
     } catch (e: any) {
       toast.error(e?.response?.data?.error || "Failed to sign the activity.");
@@ -365,6 +412,9 @@ export default function DepartmentLogbooks() {
                     <Button size="sm" variant="outline" onClick={() => exportBook(book)}>
                       <Download className="mr-2 h-4 w-4" /> Export CSV
                     </Button>
+                    <Button size="sm" variant="outline" onClick={() => { setGradingBook(book); setOverallStudentId(""); setOverallGrade(""); setOverallComment(""); }}>
+                      <Award className="mr-2 h-4 w-4" /> Overall grades
+                    </Button>
                     {isAdmin && (
                       <>
                         <Button size="sm" variant="outline" onClick={() => setEditingBook({ ...book })}>
@@ -440,7 +490,7 @@ export default function DepartmentLogbooks() {
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-2">
-                      <Button size="sm" onClick={() => { setSigningEntry(entry); setSignNote(""); }}>
+                      <Button size="sm" onClick={() => { setSigningEntry(entry); setSignNote(""); setSignGrade(""); }}>
                         <PenLine className="mr-2 h-4 w-4" /> Sign
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => { setRejectingEntry(entry); setRejectReason(""); }}>
@@ -591,10 +641,65 @@ export default function DepartmentLogbooks() {
           <p className="text-sm text-muted-foreground">
             {signingEntry?.pageTitle} · {signingEntry?.student?.name}
           </p>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Grade (A-F, required)</label>
+            <Select value={signGrade} onValueChange={setSignGrade}>
+              <SelectTrigger><SelectValue placeholder="Pick a grade" /></SelectTrigger>
+              <SelectContent>
+                {GRADES.map((g) => (
+                  <SelectItem key={g} value={g}>{g}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Textarea placeholder="Optional note" value={signNote} onChange={(e) => setSignNote(e.target.value)} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setSigningEntry(null)}>Cancel</Button>
-            <Button onClick={signEntry} disabled={busy}>Sign</Button>
+            <Button onClick={signEntry} disabled={busy}>Sign & grade</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Overall logbook grade (final page) */}
+      <Dialog open={!!gradingBook} onOpenChange={(open) => !open && setGradingBook(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>Overall grades — {gradingBook?.title}</DialogTitle></DialogHeader>
+          <p className="text-xs text-muted-foreground">The overall grade is the final page of this logbook: it sums up the student's performance across all its activity pages.</p>
+          {(gradingBook?.overallAssessments || []).length > 0 && (
+            <div className="space-y-1 rounded border p-2">
+              {(gradingBook?.overallAssessments || []).map((oa, i) => (
+                <p key={i} className="text-xs">
+                  <span className="font-medium">{typeof oa.student === "object" && oa.student ? (oa.student as any).name : "Student"}</span>{" — "}{oa.grade}
+                  {oa.comment ? " · " + oa.comment : ""}
+                  {oa.gradedByName ? " · by " + oa.gradedByName : ""}
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Student ID (the student whose logbook to grade)</label>
+              <Input value={overallStudentId} onChange={(e) => setOverallStudentId(e.target.value)} placeholder="Paste the student's ID" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Overall grade (A-F)</label>
+              <Select value={overallGrade} onValueChange={setOverallGrade}>
+                <SelectTrigger><SelectValue placeholder="Pick a grade" /></SelectTrigger>
+                <SelectContent>
+                  {GRADES.map((g) => (
+                    <SelectItem key={g} value={g}>{g}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Comment (optional)</label>
+              <Textarea value={overallComment} onChange={(e) => setOverallComment(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGradingBook(null)}>Cancel</Button>
+            <Button onClick={saveOverallGrade} disabled={busy}>Save overall grade</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

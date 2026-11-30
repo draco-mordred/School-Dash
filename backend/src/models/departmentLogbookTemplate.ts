@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import type { LogbookGrade } from "../utils/departmentLogbookShared";
 
 // PR B3 — per-department logbooks. Each department owns ONE logbook template;
 // each page in the template is a self-contained "activity collection block"
@@ -28,12 +29,22 @@ export interface ILogbookPage {
   active: boolean;
 }
 
+export interface ILogbookOverallAssessment {
+  student: mongoose.Types.ObjectId; // User
+  grade: LogbookGrade; // overall A-F grade for the whole logbook
+  comment?: string;
+  gradedBy?: mongoose.Types.ObjectId; // User (staff/admin)
+  gradedByName?: string;
+  gradedAt: Date;
+}
+
 export interface ILogbookTemplate extends Document {
   department: string;
   departmentName: string;
   title: string;
   description?: string;
   pages: ILogbookPage[];
+  overallAssessments: ILogbookOverallAssessment[];
   createdBy?: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -64,6 +75,18 @@ const LogbookPageSchema = new Schema<ILogbookPage>(
   { _id: true }
 );
 
+const LogbookOverallAssessmentSchema = new Schema<ILogbookOverallAssessment>(
+  {
+    student: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    grade: { type: String, enum: ["A", "B", "C", "D", "E", "F"], required: true },
+    comment: { type: String, default: "" },
+    gradedBy: { type: mongoose.Types.ObjectId, ref: "User" },
+    gradedByName: { type: String, default: "" },
+    gradedAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
 const LogbookTemplateSchema = new Schema<ILogbookTemplate>(
   {
     department: { type: String, required: true, uppercase: true, trim: true },
@@ -71,6 +94,7 @@ const LogbookTemplateSchema = new Schema<ILogbookTemplate>(
     title: { type: String, default: "" },
     description: { type: String, default: "" },
     pages: { type: [LogbookPageSchema], default: [] },
+    overallAssessments: { type: [LogbookOverallAssessmentSchema], default: [] },
     createdBy: { type: mongoose.Types.ObjectId, ref: "User" },
     updatedBy: { type: mongoose.Types.ObjectId, ref: "User" },
   },
