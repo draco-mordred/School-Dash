@@ -42,7 +42,7 @@ export function resolveDepartmentFromLabels(
 
     // 2) Embedded unit/group code: "(OBG01)" or bare "OBG01"
     const codeMatch =
-      text.match(/\(([A-Za-z]{3})\d/) || text.match(/\b([A-Z]{3})\d\b/);
+      text.match(/\(([A-Za-z]{3})\d/) || text.match(/\b([A-Z]{3})\d/);
     if (codeMatch) {
       const byCode = CODE_BY_CODE.get(codeMatch[1].toUpperCase());
       if (byCode) return { ...byCode };
