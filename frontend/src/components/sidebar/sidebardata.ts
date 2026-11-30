@@ -289,6 +289,7 @@ export const sidebardata = {
       roles: ["teacher", "unitconsultant", "unitresident", "admin"],
       items: [
         { title: "Overview", url: "/logbook-supervision" },
+        { title: "Department Logbooks", url: "/department-logbooks" }, // PR B4
         { title: "Submissions", url: "/logbook-submissions" },
         { title: "Incoming Entries", url: "/logbook-incoming" },
         { title: "Logbook & Team Schedule", url: "/clinical-rotations/logbook-settings", roles: ["teacher", "unitconsultant", "unitresident", "admin"] },
