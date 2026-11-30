@@ -1,6 +1,16 @@
 // PR B3 — pure helpers for per-department logbooks (no DB access).
 import type { ILogbookPageField } from "../models/departmentLogbookTemplate";
 
+// Page grades (PR B5-grading): staff grade each signed page A-F, and give an
+// overall logbook grade at the end of the book.
+
+export const LOGBOOK_GRADES = ["A", "B", "C", "D", "E", "F"] as const;
+export type LogbookGrade = (typeof LOGBOOK_GRADES)[number];
+
+export function isValidLogbookGrade(g: unknown): g is LogbookGrade {
+  return typeof g === "string" && (LOGBOOK_GRADES as readonly string[]).includes(g);
+}
+
 export interface ResolvedSignerDecision {
   allowed: boolean;
   priority: boolean; // supervisor (or admin) priority — shown first in UI queues
@@ -79,6 +89,7 @@ export function logbookEntriesToCsv(
     status?: string;
     signedByName?: string;
     signedAt?: Date | string;
+    grade?: string;
     rejectionReason?: string;
     values?: Array<{ key: string; value: string }>;
   }>
@@ -104,6 +115,7 @@ export function logbookEntriesToCsv(
     "Status",
     "Signed By",
     "Signed At",
+    "Page Grade",
     "Rejection Reason",
     ...fieldKeys.map((f) => f.label),
   ];
@@ -121,6 +133,7 @@ export function logbookEntriesToCsv(
         row.status || "",
         row.signedByName || "",
         row.signedAt ? new Date(row.signedAt).toISOString().slice(0, 16).replace("T", " ") : "",
+        row.grade || "",
         row.rejectionReason || "",
         ...fieldKeys.map((f) => byKey.get(f.key) || ""),
       ]

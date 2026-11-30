@@ -15,6 +15,7 @@ import {
   pendingEntries,
   signEntry,
   rejectEntry,
+  setOverallGrade,
   exportCsv,
 } from "../controllers/departmentLogbook";
 
@@ -39,6 +40,14 @@ router.get("/students/:studentId/overview", protect, studentOverview);
 router.get("/pending", protect, authorize(["admin", "teacher", "unitconsultant", "unitresident"]), pendingEntries);
 router.post("/entries/:entryId/sign", protect, authorize(["admin", "teacher", "unitconsultant", "unitresident"]), signEntry);
 router.post("/entries/:entryId/reject", protect, authorize(["admin", "teacher", "unitconsultant", "unitresident"]), rejectEntry);
+
+// Overall logbook grade (the final page of the book)
+router.post(
+  "/templates/:templateId/students/:studentId/overall-grade",
+  protect,
+  authorize(["admin", "teacher", "unitconsultant", "unitresident"]),
+  setOverallGrade
+);
 
 // Export (CSV / Excel)
 router.get("/export", protect, exportCsv);

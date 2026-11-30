@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   decideLogbookSigner,
+  isValidLogbookGrade,
+  LOGBOOK_GRADES,
   defaultPagesForDepartment,
   logbookEntriesToCsv,
   validateEntryValues,
@@ -112,6 +114,21 @@ describe("logbookEntriesToCsv", () => {
   test("empty rows -> header only", () => {
     const csv = logbookEntriesToCsv(pagesById, []);
     expect(csv.split("\n").length).toBe(1);
+  });
+});
+
+describe("logbook page grades", () => {
+  test("grade whitelist is exactly A-F", () => {
+    expect([...LOGBOOK_GRADES]).toEqual(["A", "B", "C", "D", "E", "F"]);
+  });
+
+  test("isValidLogbookGrade accepts A-F and rejects everything else", () => {
+    for (const g of LOGBOOK_GRADES) expect(isValidLogbookGrade(g)).toBe(true);
+    expect(isValidLogbookGrade("a")).toBe(false); // must be explicit uppercase grade
+    expect(isValidLogbookGrade("G")).toBe(false);
+    expect(isValidLogbookGrade("")).toBe(false);
+    expect(isValidLogbookGrade(undefined)).toBe(false);
+    expect(isValidLogbookGrade(4)).toBe(false);
   });
 });
 

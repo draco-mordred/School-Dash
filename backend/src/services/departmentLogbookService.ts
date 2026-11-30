@@ -8,6 +8,7 @@ import DepartmentLogbookEntryModel from "../models/departmentLogbookEntry";
 import { resolveDepartmentFromLabels, resolveDepartmentFromUnitCode } from "../utils/departmentResolution";
 import {
   decideLogbookSigner,
+  isValidLogbookGrade,
   defaultPagesForDepartment,
   logbookEntriesToCsv,
   validateEntryValues,
@@ -57,7 +58,10 @@ export class DepartmentLogbookService {
   }
 
   async listTemplates() {
-    const templates = await LogbookTemplateModel.find().sort({ department: 1 }).lean();
+    const templates = await LogbookTemplateModel.find()
+      .populate("overallAssessments.student", "name")
+      .sort({ department: 1 })
+      .lean();
     return { success: true as const, templates };
   }
 
@@ -253,14 +257,29 @@ export class DepartmentLogbookService {
             approved: pageEntries.filter((e: any) => e.status === "approved").length,
             pending: pageEntries.filter((e: any) => e.status === "pending").length,
             rejected: pageEntries.filter((e: any) => e.status === "rejected").length,
+            grades: pageEntries
+              .filter((e: any) => e.status === "approved" && e.signature?.grade)
+              .map((e: any) => ({
+                entryId: String(e._id),
+                grade: e.signature.grade,
+                signedAt: e.signature.signedAt,
+                signedByName: e.signature.signedByName ?? "",
+                note: e.signature.note ?? "",
+              })),
           };
         });
+      const oa = ((t.overallAssessments || []) as any[]).find(
+        (o) => String(o.student?._id ?? o.student) === String(studentId)
+      );
       return {
         _id: String(t._id),
         department: t.department,
         departmentName: t.departmentName,
         title: t.title,
         description: t.description,
+        overall: oa
+          ? { grade: oa.grade, comment: oa.comment || "", gradedByName: oa.gradedByName || "", gradedAt: oa.gradedAt || null }
+          : null,
         totalPages: pages.filter((p: any) => p.active).length,
         totals: {
           filled: deptEntries.length,
@@ -282,7 +301,7 @@ export class DepartmentLogbookService {
     return { success: true as const, entries: pending };
   }
 
-  async signEntry(entryId: string, actor: { _id?: string; role?: string; name?: string }, note?: string) {
+  async signEntry(entryId: string, actor: { _id?: string; role?: string; name?: string }, note?: string, grade?: string) {
     if (!this.assertStaff(actor.role)) {
       return { success: false as const, error: "Only clinical/teaching staff or admins can sign logbook activities." };
     }
@@ -292,6 +311,9 @@ export class DepartmentLogbookService {
     const entry = await DepartmentLogbookEntryModel.findById(entryId);
     if (!entry) return { success: false as const, error: "Entry not found." };
     if (entry.status === "approved") return { success: false as const, error: "Activity already signed." };
+    if (!isValidLogbookGrade(grade)) {
+      return { success: false as const, error: "A page grade from A to F is required to sign." };
+    }
     const decision = decideLogbookSigner({
       signerRole: actor.role,
       signerId: actor._id,
@@ -305,6 +327,7 @@ export class DepartmentLogbookService {
       signedByRole: String(actor.role ?? ""),
       signedAt: new Date(),
       note: String(note ?? ""),
+      grade,
     };
     entry.rejectionReason = "";
     await entry.save();
@@ -323,6 +346,44 @@ export class DepartmentLogbookService {
     entry.signature = undefined;
     await entry.save();
     return { success: true as const, entry };
+  }
+
+  /**
+   * Overall logbook grade for a student in one department logbook (the final
+   * page of the book). Staff/admin only; re-grading overwrites the previous
+   * overall grade.
+   */
+  async setOverallGrade(
+    templateId: string,
+    studentId: string,
+    payload: { grade?: string; comment?: string },
+    actor: { _id?: string; role?: string; name?: string }
+  ) {
+    if (!this.assertStaff(actor.role)) {
+      return { success: false as const, error: "Only clinical/teaching staff or admins can grade a logbook." };
+    }
+    if (!mongoose.Types.ObjectId.isValid(String(templateId)) || !mongoose.Types.ObjectId.isValid(String(studentId))) {
+      return { success: false as const, error: "Invalid logbook or student id." };
+    }
+    if (!isValidLogbookGrade(payload?.grade)) {
+      return { success: false as const, error: "An overall grade from A to F is required." };
+    }
+    const template = await LogbookTemplateModel.findById(templateId);
+    if (!template) return { success: false as const, error: "Logbook not found." };
+    template.overallAssessments = (template.overallAssessments || []).filter(
+      (o: any) => String(o.student) !== String(studentId)
+    ) as any;
+    template.overallAssessments.push({
+      student: new mongoose.Types.ObjectId(String(studentId)),
+      grade: payload.grade as any,
+      comment: String(payload?.comment ?? ""),
+      gradedBy: actor._id as any,
+      gradedByName: String(actor.name ?? ""),
+      gradedAt: new Date(),
+    } as any);
+    template.updatedBy = actor._id as any;
+    await template.save();
+    return { success: true as const, template };
   }
 
   async exportCsv(args: { studentId?: string; department?: string }, actor: { _id?: string; role?: string }) {
@@ -361,6 +422,7 @@ export class DepartmentLogbookService {
       status: e.status,
       signedByName: e.signature?.signedByName ?? "",
       signedAt: e.signature?.signedAt,
+      grade: e.signature?.grade ?? "",
       rejectionReason: e.rejectionReason,
       values: e.values ?? [],
     }));

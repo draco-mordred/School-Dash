@@ -147,7 +147,7 @@ export const pendingEntries = async (req: Request, res: Response) => {
 
 export const signEntry = async (req: Request, res: Response) => {
   try {
-    const result = await departmentLogbookService.signEntry((req as any).params.entryId, actor(req), (req as any).body?.note);
+    const result = await departmentLogbookService.signEntry((req as any).params.entryId, actor(req), (req as any).body?.note, (req as any).body?.grade);
     if (!result.success) return res.status(result.error?.toLowerCase().includes("only") ? 403 : 400).json({ error: result.error });
     return res.status(200).json({ entry: result.entry });
   } catch (error) {
@@ -164,6 +164,22 @@ export const rejectEntry = async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Error rejecting logbook entry:", error);
     return res.status(500).json({ error: "Failed to reject logbook entry." });
+  }
+};
+
+export const setOverallGrade = async (req: Request, res: Response) => {
+  try {
+    const result = await departmentLogbookService.setOverallGrade(
+      (req as any).params.templateId,
+      (req as any).params.studentId,
+      { grade: (req as any).body?.grade, comment: (req as any).body?.comment },
+      actor(req)
+    );
+    if (!result.success) return res.status(result.error?.includes("Only") ? 403 : 400).json({ error: result.error });
+    return res.status(200).json({ template: result.template });
+  } catch (error) {
+    console.error("Error saving overall logbook grade:", error);
+    return res.status(500).json({ error: "Failed to save the overall grade." });
   }
 };
 
