@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   decideLogbookSigner,
+  isGradeAuthority,
   isValidLogbookGrade,
   LOGBOOK_GRADES,
   defaultPagesForDepartment,
@@ -129,6 +130,19 @@ describe("logbook page grades", () => {
     expect(isValidLogbookGrade("")).toBe(false);
     expect(isValidLogbookGrade(undefined)).toBe(false);
     expect(isValidLogbookGrade(4)).toBe(false);
+  });
+});
+
+describe("isGradeAuthority", () => {
+  test("top 3 (consultant, teacher, resident) + admin can grade; nobody else", () => {
+    expect(isGradeAuthority("unitconsultant")).toBe(true);
+    expect(isGradeAuthority("teacher")).toBe(true);
+    expect(isGradeAuthority("unitresident")).toBe(true);
+    expect(isGradeAuthority("admin")).toBe(true);
+    expect(isGradeAuthority("student")).toBe(false);
+    expect(isGradeAuthority("parent")).toBe(false);
+    expect(isGradeAuthority("")).toBe(false);
+    expect(isGradeAuthority(undefined)).toBe(false);
   });
 });
 
