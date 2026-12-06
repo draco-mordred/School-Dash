@@ -240,6 +240,7 @@ const Exams = () => {
       <ExamGenerator
         open={isGenOpen}
         onOpenChange={setIsGenOpen}
+        defaultKind={tab === "exams" ? "major_exam" : tab === "tests" ? "ca_test" : "quiz"}
         onSuccess={() => (examsResource as any).refetch?.()}
       />
     </div>

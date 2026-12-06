@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, Controller, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -30,122 +30,232 @@ import {
 } from "@/components/ui/field";
 import type { Class, courses } from "@/types";
 
+// PR F2 — assessment creation parameters (user-locked flow):
+// Exam: Course -> Subject (required, from the course's subjects) -> Class ->
+//       topic (optional) -> difficulty -> 20-200 questions -> invigilators.
+// Test: Course -> Subject (optional; all subjects shuffled at random) -> Class
+//       -> topic (optional) -> difficulty -> 1-200 questions -> invigilators.
+// Quiz: same logic as Tests, 1-100 questions.
+// Invigilators are staff from the course's department; they may grade the
+// assessment, or the department grades it as a whole.
+
 const schema = z.object({
-  subject: z.string().min(1, "Subject is required"),
-  class: z.string().min(1, "Class is required"),
-  topic: z.string().min(3, "Topic is required"),
+  course: z.string().min(1, "Course is required"),
+  subjectId: z.string().optional(),
+  classId: z.string().min(1, "Class is required"),
+  topic: z.string().optional(),
   difficulty: z.enum(["Easy", "Medium", "Hard"]),
   count: z.coerce.number().min(1).max(200),
-  // PR A4 — CA test (averaged into the course CA) or the one major exam.
-  assessmentKind: z.enum(["ca_test", "major_exam", "quiz"]),
 });
 
 type FormValues = z.infer<typeof schema>;
+
+type AssessmentKind = "major_exam" | "ca_test" | "quiz";
+
+const KIND_LABEL: Record<AssessmentKind, string> = {
+  major_exam: "Exam",
+  ca_test: "Test",
+  quiz: "Quiz",
+};
+
+const countBounds = (kind: AssessmentKind): { min: number; max: number } =>
+  kind === "major_exam"
+    ? { min: 20, max: 200 }
+    : kind === "quiz"
+      ? { min: 1, max: 100 }
+      : { min: 1, max: 200 };
+
+interface Invigilator {
+  _id: string;
+  name?: string;
+  role?: string;
+  department?: string | null;
+}
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  defaultKind?: AssessmentKind;
 }
 
-const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
+const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" }: Props) => {
+  const [kind, setKind] = useState<AssessmentKind>(defaultKind);
   const [subjects, setSubjects] = useState<courses[]>([]);
   const [classes, setClasses] = useState<Class[]>([]);
+  const [courseSubjects, setCourseSubjects] = useState<Array<{ _id?: string; subjectUID?: string; name: string }>>([]);
+  const [invigilators, setInvigilators] = useState<Invigilator[]>([]);
+  const [selectedInvigilators, setSelectedInvigilators] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema) as Resolver<FormValues>,
     defaultValues: {
+      course: "",
+      subjectId: "",
+      classId: "",
       topic: "",
       difficulty: "Medium",
-      count: 5,
-      assessmentKind: "ca_test" as const,
+      count: 20,
     },
   });
 
-  // Fetch Options
   useEffect(() => {
     if (open) {
       Promise.all([api.get("/courses"), api.get("/classes")]).then(
         ([subRes, clsRes]) => {
-          setSubjects(subRes.data.courses);
-          setClasses(clsRes.data.classes);
+          setSubjects(subRes.data.courses ?? subRes.data ?? []);
+          setClasses(clsRes.data.classes ?? clsRes.data ?? []);
         }
       );
     }
   }, [open]);
 
+  const watchCourse = form.watch("course");
+  const course = useMemo(() => subjects.find((c) => c._id === watchCourse), [subjects, watchCourse]);
+
+  // When the course changes: load its subjects + department staff (invigilators).
+  useEffect(() => {
+    setCourseSubjects([]);
+    setInvigilators([]);
+    setSelectedInvigilators([]);
+    form.setValue("subjectId", "");
+    if (!open || !watchCourse) return;
+    const fromList: any[] = ((course as any)?.subjects ?? []) as any[];
+    if (Array.isArray(fromList) && fromList.length > 0) {
+      setCourseSubjects(fromList);
+    } else {
+      api
+        .get("/courses/" + watchCourse)
+        .then((res: any) => {
+          const list = res.data?.course?.subjects ?? res.data?.subjects ?? [];
+          setCourseSubjects(Array.isArray(list) ? list : []);
+        })
+        .catch(() => undefined);
+    }
+    api
+      .get("/exams/invigilators?courseId=" + watchCourse)
+      .then((res: any) => {
+        setInvigilators(Array.isArray(res.data?.invigilators) ? res.data.invigilators : []);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchCourse, open]);
+
+  const bounds = countBounds(kind);
+
   const onSubmit = async (values: FormValues) => {
+    if (values.count < bounds.min || values.count > bounds.max) {
+      toast.error(KIND_LABEL[kind] + " needs between " + bounds.min + " and " + bounds.max + " questions.");
+      return;
+    }
+    if (kind === "major_exam" && courseSubjects.length > 0 && !values.subjectId) {
+      toast.error("Pick the subject to generate the exam from.");
+      return;
+    }
+    const chosen = courseSubjects.find((s) => (s._id ?? s.subjectUID) === values.subjectId);
+    const courseName = (course as any)?.name ?? "Course";
     try {
       setLoading(true);
-
-      // Trigger AI Generation (Inngest)
       await api.post("/exams/generate", {
-        ...values,
-        title: `${values.topic} Quiz`, // Auto-generate title
+        title: values.topic?.trim()
+          ? values.topic.trim() + " " + KIND_LABEL[kind]
+          : courseName + (chosen ? " — " + chosen.name : "") + " " + KIND_LABEL[kind],
+        course: values.course,
+        subject: values.subjectId || undefined,
+        assessmentKind: kind,
+        class: values.classId,
+        topic: values.topic?.trim() || undefined,
+        difficulty: values.difficulty,
+        count: values.count,
+        invigilators: selectedInvigilators,
       });
-
-      toast.success("AI is generating the exam! Check back in a moment.");
+      toast.success("AI is generating the " + KIND_LABEL[kind].toLowerCase() + "! Check back in a moment.");
       onSuccess();
       onOpenChange(false);
-    } catch { 
-      toast.error("Failed to start generation");
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || "Failed to start generation");
     } finally {
       setLoading(false);
     }
   };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-125">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-violet-600" />
-            Generate AI Quiz
+            New assessment
           </DialogTitle>
           <DialogDescription>
-            Describe the topic, and AI will create questions for you.
+            Pick the course, scope the questions, then choose the class and invigilators.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="space-y-4">
+            <Controller
+              name="course"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Course</FieldLabel>
+                  <Select
+                    onValueChange={(v) => {
+                      field.onChange(v);
+                      setKind(kind);
+                    }}
+                    value={field.value}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the course..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {subjects.map((c) => (
+                        <SelectItem key={c._id} value={c._id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
             <div className="grid grid-cols-2 gap-4">
-              <Controller
-                name="subject"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Subject</FieldLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {subjects.map((s) => (
-                          <SelectItem key={s._id} value={s._id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
+              <Field>
+                <FieldLabel>Assessment type</FieldLabel>
+                <Select value={kind} onValueChange={(v) => setKind(v as AssessmentKind)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="major_exam">Exam</SelectItem>
+                    <SelectItem value="ca_test">Test</SelectItem>
+                    <SelectItem value="quiz">Quiz</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
 
               <Controller
-                name="class"
+                name="subjectId"
                 control={form.control}
                 render={({ field }) => (
                   <Field>
-                    <FieldLabel>Class</FieldLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <FieldLabel>
+                      {kind === "major_exam" ? "Subject (required)" : "Subject (optional)"}
+                    </FieldLabel>
+                    <Select onValueChange={field.onChange} value={field.value || ""}>
                       <SelectTrigger>
-                        <SelectValue placeholder="Select..." />
+                        <SelectValue placeholder={kind === "major_exam" ? "Select subject..." : "All subjects (shuffled)"} />
                       </SelectTrigger>
                       <SelectContent>
-                        {classes.map((c) => (
-                          <SelectItem key={c._id} value={c._id}>
-                            {c.name}
+                        {kind !== "major_exam" && <SelectItem value="">All subjects (shuffled)</SelectItem>}
+                        {courseSubjects.map((s) => (
+                          <SelectItem key={(s._id ?? s.subjectUID) as string} value={(s._id ?? s.subjectUID) as string}>
+                            {s.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -156,18 +266,35 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
             </div>
 
             <Controller
-              name="topic"
+              name="classId"
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Topic / Concept</FieldLabel>
-                  <Input
-                    placeholder="e.g. Photosynthesis, WW2, Algebra"
-                    {...field}
-                  />
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
+                  <FieldLabel>Class</FieldLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the class..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {classes.map((c) => (
+                        <SelectItem key={c._id} value={c._id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="topic"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Topic / concept (optional)</FieldLabel>
+                  <Input placeholder="Leave empty to shuffle across the full syllabus" {...field} />
                 </Field>
               )}
             />
@@ -196,44 +323,57 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
               <Controller
                 name="count"
                 control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Question Count</FieldLabel>
-                    <Input type="number" {...field} />
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel>
+                      Questions ({bounds.min}-{bounds.max})
+                    </FieldLabel>
+                    <Input type="number" min={bounds.min} max={bounds.max} {...field} />
                   </Field>
                 )}
               />
             </div>
 
-            <Controller
-              name="assessmentKind"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel>Assessment type</FieldLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ca_test">CA test (counts into the course CA)</SelectItem>
-                      <SelectItem value="quiz">Quiz (short, counts into the course CA)</SelectItem>
-                      <SelectItem value="major_exam">Major exam (the one big exam for the course)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
+            <Field>
+              <FieldLabel>
+                Invigilator(s) — staff of the course's department ({invigilators.length} available)
+              </FieldLabel>
+              {!watchCourse ? (
+                <p className="text-xs text-muted-foreground">Pick a course first — invigilators come from its department.</p>
+              ) : invigilators.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No department staff found for this course's department.</p>
+              ) : (
+                <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2">
+                  {invigilators.map((s) => (
+                    <label key={s._id} className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={selectedInvigilators.includes(s._id)}
+                        onChange={(e) =>
+                          setSelectedInvigilators((prev) =>
+                            e.target.checked ? [...prev, s._id] : prev.filter((id) => id !== s._id)
+                          )
+                        }
+                      />
+                      {s.name || "Staff"}
+                      <span className="text-muted-foreground">({s.role})</span>
+                    </label>
+                  ))}
+                </div>
               )}
-            />
+              <p className="text-xs text-muted-foreground">
+                They may grade the {KIND_LABEL[kind].toLowerCase()} for the students, or the department grades it as a whole.
+              </p>
+            </Field>
 
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
-                  Generating...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Generating...
                 </>
               ) : (
                 <>
-                  <Sparkles className="mr-2 h-4 w-4" /> Generate Questions
+                  <Sparkles className="mr-2 h-4 w-4" /> Generate {KIND_LABEL[kind]}
                 </>
               )}
             </Button>
@@ -243,5 +383,5 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
     </Dialog>
   );
 };
-// let try again
+
 export default ExamGenerator;

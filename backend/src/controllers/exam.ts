@@ -4,6 +4,7 @@ import { logActivity } from "../utils/activitieslog";
 import { inngest } from "../inngest"
 import Exam from "../models/exam";
 import CourseModel from "../models/courses";
+import User from "../models/user";
 import Submission from "../models/submission";
 import { scoreSubmission } from "../utils/examScoring";
 import { checkExamOverlap } from "../services/riskService"; // PR H — pre-save overlap warnings
@@ -35,13 +36,60 @@ export const triggerExamGeneration = async (
     if (!courseId) {
       return res.status(400).json({ message: `Course is required!` });
     }
-    const courseDoc = await CourseModel.findById(courseId);
+    if (!classId) {
+      return res.status(400).json({ message: `Class is required!` });
+    }
+    const courseDoc: any = await CourseModel.findById(courseId);
     if (!courseDoc) {
       return res.status(404).json({ message: `Course not found!` });
     }
+    // PR F2: subject scoping — the new UI sends the chosen embedded subject id
+    // separately; exams REQUIRE a subject when the course has subjects.
+    const subjectId = course && subject && String(subject) !== String(course) ? String(subject) : "";
+    let subjectName: string = courseDoc?.name || "the course";
+    if (subjectId) {
+      const subj: any = (courseDoc.subjects || []).find(
+        (s: any) => String(s._id) === subjectId || String(s.subjectUID ?? "") === subjectId
+      );
+      if (!subj) {
+        return res.status(400).json({ message: "Selected subject not found in this course" });
+      }
+      subjectName = subj.name;
+    } else if (kind === "major_exam" && (courseDoc.subjects || []).length > 0) {
+      return res.status(400).json({ message: "Pick the subject to generate the exam from" });
+    }
+    // PR F2: question-count limits per kind — exam 20-200, test 1-200, quiz 1-100.
+    const n = Number(count);
+    if (!Number.isFinite(n) || n < 1) {
+      return res.status(400).json({ message: "Question count must be at least 1" });
+    }
+    const maxCount = kind === "quiz" ? 100 : 200;
+    if (n > maxCount) {
+      return res.status(400).json({ message: `Maximum ${maxCount} questions for a ${kind === "quiz" ? "quiz" : kind === "major_exam" ? "exam" : "test"}` });
+    }
+    if (kind === "major_exam" && n < 20) {
+      return res.status(400).json({ message: "An exam needs at least 20 questions" });
+    }
+    // PR F2: invigilator(s) — staff from the course's department; they may
+    // grade the assessment, or the department grades it as a whole.
+    let invigilatorIds: mongoose.Types.ObjectId[] = [];
+    if (Array.isArray(req.body.invigilators) && req.body.invigilators.length > 0) {
+      const staff: any[] = await User.find({
+        _id: { $in: req.body.invigilators },
+        role: { $in: ["unitconsultant", "unitresident", "teacher", "admin"] },
+        ...(courseDoc.department ? { departmentId: courseDoc.department } : {}),
+      }).select("_id");
+      invigilatorIds = staff.map((s) => s._id);
+    }
     const lecturerId = (req as any).user._id;
+    // Topic is now optional: when absent, generate across the full subject/course
+    // syllabus (shuffled), per the new creation flow.
+    const effectiveTopic = String(topic ?? "").trim() ||
+      (subjectId
+        ? `Full syllabus of ${subjectName}, shuffled across topics`
+        : `Full course syllabus of ${subjectName}, shuffled across topics`);
     const draftExam = await Exam.create({
-      title: title || `Auto-Generated ${topic}`,
+      title: (title || `Auto-Generated ${effectiveTopic}`).slice(0, 140),
       course: courseId,
       class: classId,
       lecturer: lecturerId,
@@ -50,6 +98,8 @@ export const triggerExamGeneration = async (
         dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Defaults to 1 week.
       isActive: false, // Draft mode.
       assessmentKind: kind, // PR A4
+      courseSubjects: subjectId ? [new mongoose.Types.ObjectId(subjectId)] : [], // PR F2
+      invigilators: invigilatorIds, // PR F2
       questions: [], // Filled up by Inngest.
     });
     const userId = (req as any).user._id;
@@ -61,10 +111,10 @@ export const triggerExamGeneration = async (
       name: "exam/generate",
       data: {
         examId: draftExam._id,
-        topic,
-        subjectName: courseDoc?.name,
+        topic: effectiveTopic,
+        subjectName,
         difficulty: difficulty || "Medium",
-        count: typeof count === "number" ? count : count ? Number(count) : 10,
+        count: n,
       },
     });
     // PR H: pre-save overlap warning for the draft exam's window.
@@ -114,6 +164,30 @@ export const deleteExam = async (req: Request, res: Response) => {
 // Create Exam
 // @desc  Create/Publish Exam
 // @route POST /api/exams
+// PR F2 — invigilator picker: active staff from the course's department.
+export const getInvigilators = async (req: Request, res: Response) => {
+  try {
+    const courseId = String((req as any).query?.courseId ?? "");
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res.status(400).json({ message: "Invalid course id" });
+    }
+    const courseDoc: any = await CourseModel.findById(courseId).select("department name");
+    if (!courseDoc) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+    const staff = await User.find({
+      role: { $in: ["unitconsultant", "unitresident", "teacher", "admin"] },
+      isActive: { $ne: false },
+      ...(courseDoc.department ? { departmentId: courseDoc.department } : {}),
+    })
+      .select("name role department")
+      .sort({ name: 1 });
+    return res.json({ invigilators: staff });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
 export const createExam = async (
   req: Request,
   res: Response
@@ -133,6 +207,17 @@ export const createExam = async (
         message: "title, course, class, duration and dueDate are required",
       });
     }
+    // PR F2: invigilators — staff from the course's department (optional).
+    let invigilatorIds: mongoose.Types.ObjectId[] = [];
+    if (Array.isArray(req.body.invigilators) && req.body.invigilators.length > 0) {
+      const courseDoc: any = await CourseModel.findById(course).select("department");
+      const staff: any[] = await User.find({
+        _id: { $in: req.body.invigilators },
+        role: { $in: ["unitconsultant", "unitresident", "teacher", "admin"] },
+        ...(courseDoc?.department ? { departmentId: courseDoc.department } : {}),
+      }).select("_id");
+      invigilatorIds = staff.map((s) => s._id);
+    }
     // PR H: pre-save overlap warning (non-blocking) — active exams for the
     // same class whose [dueDate, dueDate + duration] window intersect this one.
     let overlapWarnings: any[] = [];
@@ -149,6 +234,7 @@ export const createExam = async (
       ...req.body,
       course,
       lecturer: (req as any).user._id, // From Auth Middleware.
+      invigilators: invigilatorIds, // PR F2
     });
     const userId = (req as any).user._id;
     await logActivity({

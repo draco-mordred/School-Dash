@@ -26,6 +26,9 @@ export interface IExam extends Document {
   assessmentKind: "major_exam" | "ca_test" | "quiz";
   // Optional explicit max score; when null the max is the sum of question points.
   maxScore?: number | null;
+  // PR F2: supervising staff / invigilator(s) from the course's department.
+  // They may grade the assessment, or the department grades it as a whole.
+  invigilators?: mongoose.Types.ObjectId[];
 }
 
 const examSchema = new Schema(
@@ -50,6 +53,8 @@ const examSchema = new Schema(
     // PR G1 grading fields
     assessmentKind: { type: String, enum: ["major_exam", "ca_test", "quiz"], default: "major_exam" },
     maxScore: { type: Number, default: null, min: 0 },
+    // PR F2: invigilator(s) / supervising staff
+    invigilators: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   { timestamps: true }
 );

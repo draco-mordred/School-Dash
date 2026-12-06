@@ -2,6 +2,7 @@ import express from "express";
 
 import {
   triggerExamGeneration,
+  getInvigilators,
   regradeExamSubmissions,
   createExam,
   getExams,
@@ -84,6 +85,14 @@ examRouter.get(
   protect,
   authorize(["admin", "teacher", "student", "unitconsultant", "unitresident"]),
   getExamResult
+);
+
+// PR F2 — invigilator picker (staff of the course's department)
+examRouter.get(
+  "/invigilators",
+  protect,
+  authorize(["admin", "teacher", "unitconsultant", "unitresident"]),
+  getInvigilators
 );
 
 examRouter.get(
