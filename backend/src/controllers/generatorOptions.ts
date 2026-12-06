@@ -1,5 +1,6 @@
 import { type Request, type Response } from 'express';
 import ClassModel from '../models/classes';
+import User from '../models/user';
 import DepartmentModel from '../models/departments';
 import AcademicClock from '../models/academicClock';
 import {
@@ -60,6 +61,31 @@ export const getGeneratorOptions = async (req: Request, res: Response) => {
       source: 'db',
     }));
 
+    // F2 — supervisor candidates per department (same $or shape the
+    // generator uses when auto-assigning), so the wizard can offer picks.
+    const staffByDepartment = new Map<string, Array<{ id: string; name: string; role: string | null }>>();
+    for (const d of departDocs) {
+      const candidates = await User.find({
+        role: { $in: ['teacher', 'unitconsultant', 'unitresident'] },
+        $or: [
+          { departmentId: d._id },
+          { department: d.name },
+          { department: d.code },
+          { department: d.departmentID },
+        ],
+      })
+        .select('name role')
+        .lean();
+      staffByDepartment.set(
+        String(d._id),
+        (Array.isArray(candidates) ? candidates : []).map((c: any) => ({
+          id: String(c._id),
+          name: String(c.name ?? 'Staff'),
+          role: c.role ? String(c.role) : null,
+        })),
+      );
+    }
+
     // Departments from the DB, falling back to the seeded constants so the
     // wizard still works on fresh installs that have no Department docs yet.
     const dbDepartmentOptions = departDocs.map((d: any) => ({
@@ -68,11 +94,13 @@ export const getGeneratorOptions = async (req: Request, res: Response) => {
       name: String(d.name),
       code: d.code ? String(d.code) : null,
       source: 'db',
+      supervisors: staffByDepartment.get(String(d._id)) ?? [],
       units: (Array.isArray(d.units) ? d.units : []).map((u: any) => ({
         unitId: String(u?.unitID || u?.code || u?._id),
         name: String(u?.name ?? u?.unitId),
         code: u?.code ? String(u.code) : null,
         hasDesignatedSupervisor: Boolean(u?.supervisor),
+        supervisorId: u?.supervisor ? String(u.supervisor) : null,
       })),
     }));
 
@@ -90,11 +118,13 @@ export const getGeneratorOptions = async (req: Request, res: Response) => {
           name: String((meta as any).name),
           code,
           source: 'seed',
+          supervisors: [],
           units: rawUnits.map((u: any) => ({
             unitId: String(typeof u === 'string' ? u : u.id),
             name: String(typeof u === 'string' ? u : u.name),
             code: null,
             hasDesignatedSupervisor: false,
+            supervisorId: null,
           })),
         });
       }

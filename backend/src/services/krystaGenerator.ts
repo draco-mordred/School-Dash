@@ -48,6 +48,12 @@ import {
 
 type DeptConfig = {
   departmentId: string;
+  // F2 — explicit supervisor picks from the posting wizard. When provided
+  // (and not already consumed by an earlier pick in the same run) they
+  // override the automatic round-robin selection; otherwise the auto
+  // assignment below applies unchanged.
+  departmentSupervisorId?: string | null;
+  unitSupervisorIds?: Record<string, string>;
   activeUnitIds?: string[];
   reserveUnitIds?: string[];
   departmentDurationWeeks?: number;
@@ -360,7 +366,18 @@ export async function generateKrystaSchedule(opts: GenerateOpts) {
   const assignedSupervisorIds = new Set<string>();
   const deptSupervisors: SupervisorRef[] = [];
   for (let d = 0; d < numDepartments; d++) {
-    const id = await findBestDepartmentSupervisor(deptDocs[d], assignedSupervisorIds);
+    // F2 — the wizard's explicit department supervisor wins when valid and
+    // not already consumed by an earlier pick in this run; otherwise auto.
+    const requestedDeptSup =
+      departments[d]?.departmentSupervisorId && isValidObjectId(String(departments[d].departmentSupervisorId))
+        ? String(departments[d].departmentSupervisorId)
+        : null;
+    let id: string | null = null;
+    if (requestedDeptSup && !assignedSupervisorIds.has(requestedDeptSup)) {
+      const requestedUser = await User.findById(requestedDeptSup).select('_id').lean();
+      if (requestedUser) id = requestedDeptSup;
+    }
+    if (!id) id = await findBestDepartmentSupervisor(deptDocs[d], assignedSupervisorIds);
     if (id) assignedSupervisorIds.add(id);
     await markSupervisor(id);
     deptSupervisors.push({ id, name: await getSupervisorName(id) });
@@ -387,10 +404,19 @@ export async function generateKrystaSchedule(opts: GenerateOpts) {
         const unitId = unitPool[u];
         const unitDoc = unitMaps[d].get(unitId) || null;
         let picked: string | null = null;
+        // F2 — the wizard's explicit per-unit supervisor pick wins first,
+        // then the unit's designated supervisor, then the auto pool.
+        const requestedUnitSup = dept.unitSupervisorIds?.[unitId];
+        const requestedUnitSupId =
+          requestedUnitSup && isValidObjectId(String(requestedUnitSup)) ? String(requestedUnitSup) : null;
+        if (requestedUnitSupId && !assignedSupervisorIds.has(requestedUnitSupId)) {
+          const requestedUser = await User.findById(requestedUnitSupId).select('_id').lean();
+          if (requestedUser) picked = requestedUnitSupId;
+        }
         const designated = unitDoc?.supervisor ? String(unitDoc.supervisor) : null;
-        if (designated && !assignedSupervisorIds.has(designated)) {
+        if (!picked && designated && !assignedSupervisorIds.has(designated)) {
           picked = designated;
-        } else if (fallbackPool.length > 0) {
+        } else if (!picked && fallbackPool.length > 0) {
           picked = pickUnusedCandidate(fallbackPool, assignedSupervisorIds);
         }
         if (picked) assignedSupervisorIds.add(picked);
