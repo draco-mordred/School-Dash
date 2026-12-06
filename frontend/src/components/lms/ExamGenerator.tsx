@@ -30,10 +30,11 @@ import {
 } from "@/components/ui/field";
 import type { Class, courses } from "@/types";
 
-// PR F2 — assessment creation parameters (user-locked flow):
-// Exam: Course -> Subject (required, from the course's subjects) -> Class ->
-//       topic (optional) -> difficulty -> 20-200 questions -> invigilators.
-// Test: Course -> Subject (optional; all subjects shuffled at random) -> Class
+// Assessment creation parameters (user-locked flow, class-first):
+// Exam: Class -> Course (top-level courses OF that class) -> Subject (required,
+//       from the course's subjects) -> topic (optional) -> difficulty ->
+//       20-200 questions -> invigilators.
+// Test: Class -> Course -> Subject (optional; all subjects shuffled at random)
 //       -> topic (optional) -> difficulty -> 1-200 questions -> invigilators.
 // Quiz: same logic as Tests, 1-100 questions.
 // Invigilators are staff from the course's department; they may grade the
@@ -81,7 +82,7 @@ interface Props {
 
 const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" }: Props) => {
   const [kind, setKind] = useState<AssessmentKind>(defaultKind);
-  const [subjects, setSubjects] = useState<courses[]>([]);
+  const [courses, setCourses] = useState<courses[]>([]);
   const [classes, setClasses] = useState<Class[]>([]);
   const [courseSubjects, setCourseSubjects] = useState<Array<{ _id?: string; subjectUID?: string; name: string }>>([]);
   const [invigilators, setInvigilators] = useState<Invigilator[]>([]);
@@ -102,17 +103,36 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" 
 
   useEffect(() => {
     if (open) {
-      Promise.all([api.get("/courses"), api.get("/classes")]).then(
-        ([subRes, clsRes]) => {
-          setSubjects(subRes.data.courses ?? subRes.data ?? []);
+      api
+        .get("/classes")
+        .then((clsRes: any) => {
           setClasses(clsRes.data.classes ?? clsRes.data ?? []);
-        }
-      );
+        })
+        .catch(() => undefined);
     }
   }, [open]);
 
+  const watchClass = form.watch("classId");
   const watchCourse = form.watch("course");
-  const course = useMemo(() => subjects.find((c) => c._id === watchCourse), [subjects, watchCourse]);
+  const course = useMemo(() => courses.find((c) => c._id === watchCourse), [courses, watchCourse]);
+
+  // When the class changes: load the TOP-LEVEL COURSES of that class.
+  useEffect(() => {
+    setCourses([]);
+    setCourseSubjects([]);
+    setInvigilators([]);
+    setSelectedInvigilators([]);
+    form.setValue("course", "");
+    form.setValue("subjectId", "");
+    if (!open || !watchClass) return;
+    api
+      .get("/courses?topLevel=true&class=" + watchClass)
+      .then((res: any) => {
+        setCourses(Array.isArray(res.data?.courses) ? res.data.courses : []);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchClass, open]);
 
   // When the course changes: load its subjects + department staff (invigilators).
   useEffect(() => {
@@ -189,12 +209,35 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" 
             New assessment
           </DialogTitle>
           <DialogDescription>
-            Pick the course, scope the questions, then choose the class and invigilators.
+            Pick the class, then the course and its subjects, scope the questions, then choose the invigilators.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="space-y-4">
+            <Controller
+              name="classId"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Class</FieldLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select the class..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {classes.map((c) => (
+                        <SelectItem key={c._id} value={c._id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
             <Controller
               name="course"
               control={form.control}
@@ -209,10 +252,10 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" 
                     value={field.value}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Select the course..." />
+                      <SelectValue placeholder={watchClass ? "Select the course..." : "Select a class first"} />
                     </SelectTrigger>
                     <SelectContent>
-                      {subjects.map((c) => (
+                      {courses.map((c) => (
                         <SelectItem key={c._id} value={c._id}>
                           {c.name}
                         </SelectItem>
@@ -264,29 +307,6 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess, defaultKind = "ca_test" 
                 )}
               />
             </div>
-
-            <Controller
-              name="classId"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Class</FieldLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select the class..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {classes.map((c) => (
-                        <SelectItem key={c._id} value={c._id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                </Field>
-              )}
-            />
 
             <Controller
               name="topic"
