@@ -28,7 +28,7 @@ export const triggerExamGeneration = async (
     } = req.body;
     // PR A4: the creation UI picks the assessment kind explicitly; generated
     // quizzes default to CA tests (averaged into the course CA), not major exams.
-    const kind = assessmentKind === "major_exam" ? "major_exam" : "ca_test";
+    const kind = ["major_exam", "ca_test", "quiz"].includes(assessmentKind) ? assessmentKind : "ca_test";
     // The Exam schema's ref is `course` (there is no `subject` field).
     // Older clients send the course id under the `subject` key — accept either.
     const courseId = course ?? subject;
@@ -122,8 +122,8 @@ export const createExam = async (
     const { title, course, class: classId, duration, dueDate } = req.body;
     // PR G1: validate grading-related exam fields
     const assessmentKind = req.body.assessmentKind ?? "major_exam";
-    if (assessmentKind !== "major_exam" && assessmentKind !== "ca_test") {
-      return res.status(400).json({ message: "assessmentKind must be major_exam or ca_test" });
+    if (!["major_exam", "ca_test", "quiz"].includes(assessmentKind)) {
+      return res.status(400).json({ message: "assessmentKind must be major_exam, ca_test or quiz" });
     }
     if (req.body.maxScore != null && (!Number.isFinite(Number(req.body.maxScore)) || Number(req.body.maxScore) <= 0)) {
       return res.status(400).json({ message: "maxScore must be a positive number" });

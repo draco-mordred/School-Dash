@@ -52,7 +52,8 @@ export const recomputeCourseResults = async (courseId: string, classId?: string 
   const examFilter: any = { course: courseId };
   if (classId) examFilter.class = classId;
   const exams: any[] = await Exam.find(examFilter);
-  const caExams = exams.filter((e) => e.assessmentKind === "ca_test");
+  // PR F1: quizzes are short CA items — they count into the CA too.
+  const caExams = exams.filter((e) => e.assessmentKind === "ca_test" || e.assessmentKind === "quiz");
   const majorExams = exams.filter((e) => (e.assessmentKind ?? "major_exam") === "major_exam");
   if (exams.length === 0) return { course: courseId, updated: 0, results: [] };
 

@@ -21,6 +21,10 @@ import { useAdminCollection } from "@/lib/adminData";
 const Exams = () => {
   const { user } = useAuth();
   const isTeacher = user?.role === "teacher" || user?.role === "admin";
+  // PR F1 — one Assessments page, three tabs: Exams (major exams), Tests (CA
+  // tests), Quizzes. The old /lms/exams/main and /lms/exams/clinical links
+  // were dead (they hit the exam-detail route and returned "Invalid Exam ID!").
+  const [tab, setTab] = useState<"exams" | "tests" | "quizzes">("exams");
   const [exams, setExams] = useState<exam[]>([]);
   const [isGenOpen, setIsGenOpen] = useState(false);
   const examsResource = useAdminCollection<exam>(
@@ -63,6 +67,12 @@ const Exams = () => {
 
   const date = new Date();
 
+  const kindOf = (e: exam) => ((e as any).assessmentKind ?? "major_exam") as string;
+  const visible = exams.filter((e) =>
+    tab === "exams" ? kindOf(e) === "major_exam" : tab === "tests" ? kindOf(e) === "ca_test" : kindOf(e) === "quiz"
+  );
+  const kindLabel = (e: exam) => (kindOf(e) === "major_exam" ? "Exam" : kindOf(e) === "ca_test" ? "CA test" : "Quiz");
+
   return (
     <div id="page-lms-exams" className="p-6 space-y-6">
       <div className="flex justify-between items-center">
@@ -72,11 +82,16 @@ const Exams = () => {
             Manage assessments and view results.
           </p>
         </div>
-        {isTeacher && (
-          <Button onClick={() => setIsGenOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" /> New AI Quiz
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Button variant={tab === "exams" ? "default" : "outline"} onClick={() => setTab("exams")}>Exams</Button>
+          <Button variant={tab === "tests" ? "default" : "outline"} onClick={() => setTab("tests")}>Tests</Button>
+          <Button variant={tab === "quizzes" ? "default" : "outline"} onClick={() => setTab("quizzes")}>Quizzes</Button>
+          {isTeacher && (
+            <Button onClick={() => setIsGenOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" /> New assessment
+            </Button>
+          )}
+        </div>
       </div>
       {exams.length === 0 && (
         <div className="flex items-center justify-center h-full">
@@ -164,7 +179,9 @@ const Exams = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {exams.map((exam) => (
+          {visible.length === 0 ? (
+            <p className="text-sm text-muted-foreground md:col-span-2 lg:col-span-3">Nothing here yet — use "New assessment" to create one.</p>
+          ) : visible.map((exam) => (
             <Card className="hover:shadow-md transition-shadow" key={exam._id}>
               <CardHeader>
                 <div className="pb-2">
@@ -175,6 +192,7 @@ const Exams = () => {
                         : "Active"
                       : "Inactive"}
                   </Badge>
+                  <Badge variant="outline" className="ml-2">{kindLabel(exam)}</Badge>
                   <span className="text-xs text-muted-foreground ml-2">
                     {new Date(exam.dueDate).toLocaleDateString()}
                   </span>
