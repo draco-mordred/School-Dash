@@ -176,6 +176,39 @@ const Dashboard = memo(function Dashboard() {
   const [parentChildren, setParentChildren] = useState<any[]>([]);
   const [childrenAttendance, setChildrenAttendance] = useState<Record<string, any>>({});
 
+  // Admin dashboard charts — real student statistics (three charts)
+  const [logbookCounts, setLogbookCounts] = useState<{ approved: number; pending: number; rejected: number } | null>(null);
+  const attendanceByClass = useMemo(
+    () =>
+      classStatuses.map((c) => ({
+        name: c.className,
+        Present: c.present,
+        Late: c.late,
+        Absent: c.absent,
+        Excused: c.excused,
+      })),
+    [classStatuses],
+  );
+  const studentStatusData = useMemo(() => {
+    const s = roleStats.find((r) => r.role === "student");
+    if (!s) return [];
+    return [
+      { name: "Active", value: s.active, color: "#10b981" },
+      { name: "Inactive", value: s.inactive, color: "#f59e0b" },
+    ];
+  }, [roleStats]);
+  const logbookStatusData = useMemo(
+    () =>
+      logbookCounts
+        ? [
+            { name: "Approved", count: logbookCounts.approved },
+            { name: "Pending", count: logbookCounts.pending },
+            { name: "Rejected", count: logbookCounts.rejected },
+          ]
+        : [],
+    [logbookCounts],
+  );
+
   // Chart data — mock logbook entries for Jan–Jun
   const logbookData = useMemo(() => [
     { month: "Jan", approved: 42, pending: 18 },
@@ -217,6 +250,24 @@ const Dashboard = memo(function Dashboard() {
         ]);
         setRoleStats(roleRes.data ?? []);
         setClassStatuses(classRes.data?.classes ?? []);
+
+        // Logbook entries by status — real totals via filtered list endpoint
+        if (user?.role === "admin" || user?.role === "teacher") {
+          const statusKeys = ["approved", "pending", "rejected"] as const;
+          const countResults = await Promise.all(
+            statusKeys.map((s) =>
+              api
+                .get("/activity-entries", { params: { status: s, limit: 1 } })
+                .then((r: any) => ({ status: s, total: Number(r.data?.total ?? 0) }))
+                .catch(() => ({ status: s, total: 0 })),
+            ),
+          );
+          setLogbookCounts({
+            approved: countResults.find((x) => x.status === "approved")?.total ?? 0,
+            pending: countResults.find((x) => x.status === "pending")?.total ?? 0,
+            rejected: countResults.find((x) => x.status === "rejected")?.total ?? 0,
+          });
+        }
 
         // Fetch linked children's attendance for parent users
         if (user?.role === "parent" && user?.parentStudents?.length > 0) {
@@ -532,148 +583,115 @@ const Dashboard = memo(function Dashboard() {
         </p>
       </div>
 
-      {/* ══ TEST CHARTS — RESPONSIVE CONTAINER TEST ═══════════════ */}
+      {/* Notifications */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <NotificationsCard />
-
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-border">
-            <h3 className="text-sm font-semibold">Test Line Chart</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Responsive container test — line chart</p>
-          </div>
-          <div className="p-5">
-              <div className="h-56">
-              <DashboardChartShell paused={pauseCharts}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={weeklyActivity.length ? weeklyActivity : [{ name: "W1", attendance: 10, rotation: 6 }, { name: "W2", attendance: 35, rotation: 12 }, { name: "W3", attendance: 50, rotation: 16 }, { name: "W4", attendance: 25, rotation: 8 }]} margin={{ top: 4, right: 16, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px" }} />
-                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-                    <Line type="monotone" dataKey="attendance" name="Attendance" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-                    <Line type="monotone" dataKey="rotation" name="Rotation" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 3 }} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </DashboardChartShell>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* ══ CHARTS — TOP OF PAGE ═══════════════════════════════ */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        {/* Logbook Overview — line chart (3 cols) */}
+        {/* Student Attendance by Class — stacked bar (3 cols) */}
         <div className="lg:col-span-3 rounded-xl border border-border bg-card overflow-hidden">
           <div className="px-5 py-4 border-b border-border">
-            <h3 className="text-sm font-semibold">Logbook Overview</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Approved vs Pending entries, Jan–Jun</p>
+            <h3 className="text-sm font-semibold">Student Attendance by Class</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">Present / Late / Absent / Excused records per class</p>
           </div>
           <div className="p-5">
             <div className="h-56">
               <DashboardChartShell paused={pauseCharts}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={logbookData} margin={{ top: 4, right: 16, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis
-                      dataKey="month"
-                      tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                      axisLine={false}
-                      tickLine={false}
-                      width={28}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        background: "var(--popover)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                        color: "var(--foreground)",
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-                    <Line
-                      type="monotone"
-                      dataKey="approved"
-                      name="Approved"
-                      stroke="#AD6BEE"
-                      strokeWidth={2}
-                      dot={{ r: 3, fill: "#AD6BEE" }}
-                      activeDot={{ r: 5 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="pending"
-                      name="Pending"
-                      stroke="#A6D49F"
-                      strokeWidth={2}
-                      dot={{ r: 3, fill: "#A6D49F" }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
+                  {attendanceByClass.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                      No attendance data yet
+                    </div>
+                  ) : (
+                    <BarChart data={attendanceByClass} margin={{ top: 4, right: 16, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} interval={0} angle={-15} textAnchor="end" height={46} />
+                      <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
+                      <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px", color: "var(--foreground)" }} />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
+                      <Bar dataKey="Present" stackId="a" fill="#10b981" />
+                      <Bar dataKey="Late" stackId="a" fill="#f59e0b" />
+                      <Bar dataKey="Absent" stackId="a" fill="#ef4444" />
+                      <Bar dataKey="Excused" stackId="a" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </DashboardChartShell>
             </div>
           </div>
         </div>
 
-        {/* Rotation Progress — donut chart (2 cols) */}
+        {/* Student Account Status — donut (2 cols) */}
         <div className="lg:col-span-2 rounded-xl border border-border bg-card overflow-hidden">
           <div className="px-5 py-4 border-b border-border">
-            <h3 className="text-sm font-semibold">Rotation Progress</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Clinical rotation completion status</p>
+            <h3 className="text-sm font-semibold">Student Account Status</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">Active vs inactive student accounts</p>
           </div>
           <div className="p-5 flex items-center gap-4">
-            <div className="h-44 w-44 shrink-0">
-              <DashboardChartShell paused={pauseCharts} className="h-44 w-44">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                        data={rotationStats ?? rotationData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={52}
-                      outerRadius={72}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                        {(rotationStats ?? rotationData).map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        background: "var(--popover)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                        color: "var(--foreground)",
-                      }}
-                      formatter={(value: number) => `${value}%`}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </DashboardChartShell>
-            </div>
-            <div className="flex flex-col gap-2.5">
-              {rotationData.map((entry) => (
-                <div key={entry.name} className="flex items-center gap-2.5">
-                  <div
-                    className="h-3 w-3 rounded-full shrink-0"
-                    style={{ background: entry.color }}
-                  />
-                  <div className="flex items-center justify-between min-w-0 flex-1">
-                    <span className="text-xs text-muted-foreground">{entry.name}</span>
-                    <span className="text-xs font-semibold ml-2">{entry.value}%</span>
-                  </div>
+            {studentStatusData.length === 0 ? (
+              <div className="flex h-44 w-full items-center justify-center text-sm text-muted-foreground">
+                No student role data
+              </div>
+            ) : (
+              <>
+                <div className="h-44 w-44 shrink-0">
+                  <DashboardChartShell paused={pauseCharts} className="h-44 w-44">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={studentStatusData} cx="50%" cy="50%" innerRadius={52} outerRadius={72} paddingAngle={3} dataKey="value">
+                          {studentStatusData.map((entry, index) => (
+                            <Cell key={`student-status-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px", color: "var(--foreground)" }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </DashboardChartShell>
                 </div>
-              ))}
-            </div>
+                <div className="flex flex-col gap-2.5">
+                  {studentStatusData.map((entry) => (
+                    <div key={entry.name} className="flex items-center gap-2.5">
+                      <div className="h-3 w-3 rounded-full shrink-0" style={{ background: entry.color }} />
+                      <div className="flex items-center justify-between min-w-0 flex-1">
+                        <span className="text-xs text-muted-foreground">{entry.name}</span>
+                        <span className="text-xs font-semibold ml-2">{entry.value}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Logbook Entries by Status — bar (full width) */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
+          <h3 className="text-sm font-semibold">Logbook Entries by Status</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">Approved / Pending / Rejected clinical logbook submissions</p>
+        </div>
+        <div className="p-5">
+          <div className="h-48">
+            <DashboardChartShell paused={pauseCharts}>
+              <ResponsiveContainer width="100%" height="100%">
+                {logbookStatusData.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                    No logbook data yet
+                  </div>
+                ) : (
+                  <BarChart data={logbookStatusData} margin={{ top: 4, right: 16, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
+                    <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px", color: "var(--foreground)" }} />
+                    <Bar dataKey="count" name="Entries" fill="#AD6BEE" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                )}
+              </ResponsiveContainer>
+            </DashboardChartShell>
           </div>
         </div>
       </div>
