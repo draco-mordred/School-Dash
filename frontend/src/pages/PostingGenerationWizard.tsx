@@ -34,7 +34,10 @@ type UnitOption = {
   name: string;
   code: string | null;
   hasDesignatedSupervisor: boolean;
+  supervisorId: string | null;
 };
+
+type StaffOption = { id: string; name: string; role: string | null };
 
 type DepartmentOption = {
   id: string;
@@ -42,6 +45,7 @@ type DepartmentOption = {
   name: string;
   code: string | null;
   source: "db" | "seed";
+  supervisors: StaffOption[];
   units: UnitOption[];
 };
 
@@ -85,6 +89,8 @@ type DeptConfigDraft = {
   activeUnitIds: string[];
   departmentDurationWeeks: number;
   unitDurationDays: number;
+  departmentSupervisorId: string;
+  unitSupervisorIds: Record<string, string>;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -211,6 +217,8 @@ const PostingGenerationWizard = () => {
         activeUnitIds: dept.units.map((u) => u.unitId),
         departmentDurationWeeks: 4,
         unitDurationDays: 7,
+        departmentSupervisorId: "",
+        unitSupervisorIds: {},
       },
     ]);
     setAddPicker("");
@@ -247,13 +255,29 @@ const PostingGenerationWizard = () => {
     if (selected.length === 0) return toast.error("Add at least one department.");
     if (dateMode === "manual" && !manualStart) return toast.error("Pick a manual start date.");
     if (dateMode === "clock" && !phaseId) return toast.error("Select the Class Clock phase to sync from.");
+    // F2 — explicit supervisor picks: each department/unit needs a UNIQUE
+    // supervisor (the generator never duplicates one across groups).
+    const pickedIds: string[] = [];
+    for (const d of selected) {
+      if (d.departmentSupervisorId) pickedIds.push(d.departmentSupervisorId);
+      if (d.useUnits) for (const v of Object.values(d.unitSupervisorIds)) if (v) pickedIds.push(v);
+    }
+    const duplicatePick = pickedIds.find((id, i) => pickedIds.indexOf(id) !== i);
+    if (duplicatePick) {
+      return toast.error("The same supervisor is picked more than once — each department and unit needs its own supervisor.");
+    }
     const departments = selected
       .map((d) => {
         const cfg: Record<string, unknown> = { departmentId: d.departmentId };
+        if (d.departmentSupervisorId) cfg.departmentSupervisorId = d.departmentSupervisorId;
         if (d.useUnits) {
           cfg.useUnits = true;
           cfg.activeUnitIds = d.activeUnitIds;
           if (d.unitDurationDays !== 7) cfg.unitDurationDays = d.unitDurationDays;
+          const unitSupervisorIds = Object.fromEntries(
+            Object.entries(d.unitSupervisorIds).filter(([, v]) => v),
+          );
+          if (Object.keys(unitSupervisorIds).length > 0) cfg.unitSupervisorIds = unitSupervisorIds;
         } else {
           cfg.useUnits = false;
         }
@@ -450,6 +474,25 @@ const PostingGenerationWizard = () => {
                       </div>
                     </div>
                     <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      <div className="space-y-1 md:col-span-2">
+                        <Label htmlFor={"depsup-" + draft.key}>Department supervisor (overall for this posting)</Label>
+                        <select
+                          id={"depsup-" + draft.key}
+                          className={selectClass}
+                          value={draft.departmentSupervisorId}
+                          onChange={(e) => updateDept(draft.key, { departmentSupervisorId: e.target.value })}
+                        >
+                          <option value="">(auto — the generator picks a unique supervisor from the department's staff)</option>
+                          {(dept?.supervisors ?? []).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}{s.role ? " · " + s.role : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-xs text-muted-foreground">
+                          This supervisor oversees the department group for the whole posting; unit supervisors report within it.
+                        </p>
+                      </div>
                       <div className="space-y-1">
                         <Label htmlFor={"dur-" + draft.key}>Department block (weeks)</Label>
                         <Input
@@ -493,6 +536,43 @@ const PostingGenerationWizard = () => {
                           onChange={(e) => updateDept(draft.key, { unitDurationDays: Math.max(1, Number(e.target.value) || 1) })}
                         />
                       </div>
+                      {draft.useUnits && dept && draft.activeUnitIds.length > 0 && (dept.supervisors ?? []).length > 0 ? (
+                        <div className="md:col-span-2 space-y-2">
+                          <Label>Unit supervisors</Label>
+                          {draft.activeUnitIds.map((uid) => {
+                            const unit = dept.units.find((x) => x.unitId === uid);
+                            return (
+                              <div key={uid} className="flex flex-wrap items-center gap-2">
+                                <span className="min-w-[150px] text-xs text-muted-foreground">
+                                  {unit?.name ?? uid}
+                                  {unit?.hasDesignatedSupervisor ? " · designated" : ""}
+                                </span>
+                                <select
+                                  className={selectClass + " max-w-[300px]"}
+                                  value={draft.unitSupervisorIds[uid] ?? ""}
+                                  onChange={(e) =>
+                                    updateDept(draft.key, {
+                                      unitSupervisorIds: { ...draft.unitSupervisorIds, [uid]: e.target.value },
+                                    })
+                                  }
+                                >
+                                  <option value="">
+                                    (auto{unit?.hasDesignatedSupervisor ? " — uses the unit's designated supervisor" : ""})
+                                  </option>
+                                  {(dept.supervisors ?? []).map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.name}{s.role ? " · " + s.role : ""}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                          })}
+                          <p className="text-xs text-muted-foreground">
+                            Pick one supervisor per selected unit, or leave on auto to let the generator assign unique supervisors from the department's staff.
+                          </p>
+                        </div>
+                      ) : null}
                       {draft.useUnits && dept && dept.units.length > 0 ? (
                         <div className="md:col-span-2">
                           <Label>Units in rotation</Label>
