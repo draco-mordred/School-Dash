@@ -17,6 +17,8 @@ import AcademicYear from "@/pages/settings/academic-year";
 import RolesPage from "@/pages/settings/Roles";
 import SchoolSettings from "@/pages/settings/General";
 import UserManagementPage from "@/pages/users";
+import UsersPage from "@/pages/users/UsersPage"; // consolidated Users page (role tabs)
+import SchoolSettingsHub from "@/pages/settings/SchoolSettingsHub"; // consolidated School Settings (tabs)
 import Classes from "@/pages/academics/Classes";
 import { Subjects } from "@/pages/academics/Subjects";
 import Courses from "@/pages/academics/Courses";
@@ -205,13 +207,7 @@ export const router = createBrowserRouter([
           { path: "settings/academic-years", element: <AcademicYear /> },
           {
             path: "users",
-            element: (
-              <UserManagementPage
-                role="student"
-                title="User Management"
-                description="Manage all user role accounts."
-              />
-            ),
+            element: <UsersPage />, // one page, role tabs (Students / Teachers & Staff / Admins)
           },
           {
             path: "users/students",
@@ -480,6 +476,10 @@ export const router = createBrowserRouter([
           {
             path: "settings/general",
             element: <SchoolSettings />,
+          },
+          {
+            path: "settings/school",
+            element: <SchoolSettingsHub />, // one page, tabs (General / Faculties / Departments / Units / Academic Years / Class Locations / Venues)
           },
           {
             path: "settings/roles",
