@@ -128,3 +128,80 @@ export const computeStudentGpa = async (studentId: string) => {
   );
   return { gpa, gpaScale: DEFAULT_GRADING_POLICY.gpaScale, courses: grades.length };
 };
+
+// PR A4 — assessment-level breakdown for one course: every assessment (CA test
+// or major exam) with each student's raw score, so the UI can show the
+// components behind the CA average / exam percent (no double bookkeeping:
+// computed on read from Exam + Submission).
+export const courseAssessmentBreakdown = async (courseId: string, classId?: string | null) => {
+  const filter: any = { course: courseId };
+  if (classId) filter.class = classId;
+  const exams: any[] = await Exam.find(filter).sort({ dueDate: 1, createdAt: 1 });
+  const assessments = exams.map((e) => ({
+    examId: idStr(e._id),
+    title: e.title,
+    assessmentKind: (e.assessmentKind ?? "major_exam") as string,
+    dueDate: e.dueDate ?? null,
+    maxScore: examMaxScore(e),
+  }));
+  const examIds = exams.map((e) => e._id);
+  const submissions: any[] = examIds.length ? await Submission.find({ exam: { $in: examIds } }) : [];
+  const byStudent: Record<string, Record<string, { score: number; maxScore: number; percent: number; submittedAt: Date | null }>> = {};
+  for (const s of submissions) {
+    const sid = idStr(s.student);
+    const eid = idStr(s.exam);
+    const exam = exams.find((e) => idStr(e._id) === eid);
+    const max = exam ? examMaxScore(exam) : 0;
+    const score = typeof s.score === "number" && Number.isFinite(s.score) ? s.score : 0;
+    if (!byStudent[sid]) byStudent[sid] = {};
+    byStudent[sid][eid] = {
+      score,
+      maxScore: max,
+      percent: max > 0 ? Math.round((score / max) * 10000) / 100 : 0,
+      submittedAt: s.submittedAt ?? s.submission ?? null,
+    };
+  }
+  return { assessments, byStudent };
+};
+
+// PR A4 — the student's own assessment breakdown across their RELEASED course
+// grades (same visibility rule as My Results: only released courses appear).
+export const studentAssessmentBreakdown = async (studentId: string) => {
+  const grades: any[] = await CourseGrade.find({ student: studentId, released: true })
+    .populate("course", "name code courseID");
+  const courseById = new Map<string, { name: string; code: string }>();
+  const courseIds: string[] = [];
+  for (const g of grades) {
+    const c: any = g.course;
+    const cid = idStr(c?._id ?? c);
+    if (!cid || courseById.has(cid)) continue;
+    courseIds.push(cid);
+    courseById.set(cid, { name: c?.name ?? "", code: c?.code || c?.courseID || "" });
+  }
+  if (courseIds.length === 0) return { items: [] };
+  const exams: any[] = await Exam.find({ course: { $in: courseIds } }).sort({ dueDate: 1, createdAt: 1 });
+  const examIds = exams.map((e) => e._id);
+  const subs: any[] = examIds.length ? await Submission.find({ exam: { $in: examIds }, student: studentId }) : [];
+  const byExam = new Map<string, any>(subs.map((s) => [idStr(s.exam), s]));
+  const items = exams
+    .filter((e) => byExam.has(idStr(e._id)))
+    .map((e) => {
+      const sub = byExam.get(idStr(e._id));
+      const max = examMaxScore(e);
+      const score = typeof sub?.score === "number" && Number.isFinite(sub.score) ? sub.score : 0;
+      const course = courseById.get(idStr(e.course)) ?? { name: "", code: "" };
+      return {
+        examId: idStr(e._id),
+        title: e.title,
+        assessmentKind: (e.assessmentKind ?? "major_exam") as string,
+        courseId: idStr(e.course),
+        courseName: course.name,
+        courseCode: course.code,
+        score,
+        maxScore: max,
+        percent: max > 0 ? Math.round((score / max) * 10000) / 100 : 0,
+        submittedAt: sub?.submittedAt ?? sub?.submission ?? null,
+      };
+    });
+  return { items };
+};

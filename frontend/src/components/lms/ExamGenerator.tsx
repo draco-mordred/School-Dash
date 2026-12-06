@@ -36,6 +36,8 @@ const schema = z.object({
   topic: z.string().min(3, "Topic is required"),
   difficulty: z.enum(["Easy", "Medium", "Hard"]),
   count: z.coerce.number().min(1).max(200),
+  // PR A4 — CA test (averaged into the course CA) or the one major exam.
+  assessmentKind: z.enum(["ca_test", "major_exam"]),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -57,6 +59,7 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
       topic: "",
       difficulty: "Medium",
       count: 5,
+      assessmentKind: "ca_test" as const,
     },
   });
 
@@ -201,6 +204,25 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
                 )}
               />
             </div>
+
+            <Controller
+              name="assessmentKind"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Assessment type</FieldLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ca_test">CA test (counts into the course CA)</SelectItem>
+                      <SelectItem value="major_exam">Major exam (the one big exam for the course)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
 
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? (

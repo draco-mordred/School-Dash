@@ -4,7 +4,12 @@ import CourseGrade from "../models/courseGrade";
 import AssessmentSettings from "../models/assessmentSettings";
 import Institution from "../models/institution";
 import { DEFAULT_GRADING_POLICY, computeGpa, type GradeBand, type GradingPolicy } from "../utils/grading";
-import { recomputeCourseResults, resolveGradingPolicy } from "../services/gradingService";
+import {
+  courseAssessmentBreakdown,
+  recomputeCourseResults,
+  resolveGradingPolicy,
+  studentAssessmentBreakdown,
+} from "../services/gradingService";
 import { applyResultReleaseGate } from "../services/eligibilityService";
 import { logActivity } from "../utils/activitieslog";
 
@@ -188,6 +193,34 @@ export const getMyResults = async (req: Request, res: Response) => {
       .populate("course", "name code courseID")
       .select("course withheld withheldReasons");
     res.json({ results: grades, gpa, gpaScale: DEFAULT_GRADING_POLICY.gpaScale, withheldResults: withheld });
+  } catch (err) {
+    res.status(500).json({ status: "Error!", message: (err as Error).message });
+  }
+};
+
+// PR A4 — assessment-level breakdown for one course (staff): per-assessment
+// scores behind each student's CA average / exam percent.
+export const getCourseBreakdown = async (req: Request, res: Response) => {
+  try {
+    const course = await loadCourseOr404(req, res);
+    if (!course) return;
+    const classId = (req.query?.classId as string) ?? null;
+    const breakdown = await courseAssessmentBreakdown(idStr(course._id), classId);
+    res.json(breakdown);
+  } catch (err) {
+    res.status(500).json({ status: "Error!", message: (err as Error).message });
+  }
+};
+
+// PR A4 — the signed-in student's assessment breakdown across released courses.
+export const getMyBreakdown = async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    if (user?.role !== "student") {
+      return res.status(403).json({ status: "Error!", message: "Student access only" });
+    }
+    const breakdown = await studentAssessmentBreakdown(idStr(user._id));
+    res.json(breakdown);
   } catch (err) {
     res.status(500).json({ status: "Error!", message: (err as Error).message });
   }
