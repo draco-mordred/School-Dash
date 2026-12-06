@@ -108,8 +108,8 @@ const CourseResults = () => {
         assessments: Array.isArray(bdRes?.data?.assessments) ? bdRes.data.assessments : [],
         byStudent: bdRes?.data?.byStudent ?? {},
       });
-    } catch {
-      toast.error("Failed to load course results");
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || e?.response?.data?.error || "Failed to load course results");
     } finally {
       setResultsLoading(false);
     }

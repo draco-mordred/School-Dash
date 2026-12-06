@@ -19,8 +19,10 @@ const idStr = (value: any) => (value?.toString ? value.toString() : String(value
 
 const canManageCourse = (user: any, course: any) =>
   user?.role === "admin" ||
-  (Array.isArray(course?.lecturer) &&
-    course.lecturer.some((l: any) => idStr(l) === idStr(user?._id)));
+  (Array.isArray(course?.lecturer)
+    ? course.lecturer.some((l: any) => idStr(l) === idStr(user?._id))
+    // PR F1 fix: lecturer may be a single (unpopulated) ref, not an array.
+    : idStr((course?.lecturer as any)?._id ?? course?.lecturer) === idStr(user?._id));
 
 export const getGradingPolicy = async (req: Request, res: Response) => {
   try {
@@ -107,7 +109,7 @@ export const updateGradingPolicy = async (req: Request, res: Response) => {
 
 const loadCourseOr404 = async (req: Request, res: Response) => {
   const user = (req as any).user;
-  const course: any = await CourseModel.findById(req.params.courseId);
+  const course: any = await CourseModel.findById(req.params.courseId).populate("lecturer", "name");
   if (!course) {
     res.status(404).json({ status: "Error!", message: "Course not found" });
     return null;

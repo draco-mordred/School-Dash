@@ -37,7 +37,7 @@ const schema = z.object({
   difficulty: z.enum(["Easy", "Medium", "Hard"]),
   count: z.coerce.number().min(1).max(200),
   // PR A4 — CA test (averaged into the course CA) or the one major exam.
-  assessmentKind: z.enum(["ca_test", "major_exam"]),
+  assessmentKind: z.enum(["ca_test", "major_exam", "quiz"]),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -217,6 +217,7 @@ const ExamGenerator = ({ open, onOpenChange, onSuccess }: Props) => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="ca_test">CA test (counts into the course CA)</SelectItem>
+                      <SelectItem value="quiz">Quiz (short, counts into the course CA)</SelectItem>
                       <SelectItem value="major_exam">Major exam (the one big exam for the course)</SelectItem>
                     </SelectContent>
                   </Select>
