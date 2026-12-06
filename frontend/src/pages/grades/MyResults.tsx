@@ -66,6 +66,20 @@ interface WithheldRow {
   withheldReasons?: string[];
 }
 
+// PR A4 — assessment-level breakdown (individual CA tests + the exam)
+interface BreakdownItem {
+  examId: string;
+  title: string;
+  assessmentKind: string;
+  courseId: string;
+  courseName?: string;
+  courseCode?: string;
+  score: number;
+  maxScore: number;
+  percent: number;
+  submittedAt?: string | null;
+}
+
 const MyResults = () => {
   const [loading, setLoading] = useState(true);
   const [results, setResults] = useState<CourseGradeRow[]>([]);
@@ -74,16 +88,18 @@ const MyResults = () => {
   const [gpaScale, setGpaScale] = useState(5);
   const [bands, setBands] = useState<GradeBand[]>([]);
   const [elig, setElig] = useState<EligibilityInfo | null>(null); // PR A2 (G2)
+  const [breakdown, setBreakdown] = useState<BreakdownItem[]>([]); // PR A4
   const [prog, setProg] = useState<ProgressionInfo | null>(null); // PR A3 (G3)
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, polRes, eligRes, progRes] = await Promise.all([
+      const [res, polRes, eligRes, progRes, bdRes] = await Promise.all([
         api.get("/grades/my"),
         api.get("/grades/policy").catch(() => null),
         api.get("/eligibility/me").catch(() => null), // PR A2 (G2)
         api.get("/progression/my").catch(() => null), // PR A3 (G3)
+        api.get("/grades/my/breakdown").catch(() => null), // PR A4
       ]);
       const data = res.data ?? {};
       setResults(Array.isArray(data.results) ? data.results : []);
@@ -93,6 +109,7 @@ const MyResults = () => {
       const ev = eligRes?.data?.evaluation ?? null;
       setElig(ev); // PR A2 (G2)
       setProg(progRes?.data?.progression ?? null); // PR A3 (G3)
+      setBreakdown(Array.isArray(bdRes?.data?.items) ? bdRes.data.items : []); // PR A4
       const pol = polRes?.data?.policy;
       if (pol && Array.isArray(pol.gradeBands)) setBands(pol.gradeBands);
     } catch {
@@ -236,6 +253,49 @@ const MyResults = () => {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* PR A4 — assessment breakdown: each CA test and the exam behind the course grades */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Assessment breakdown</CardTitle>
+              <CardDescription>
+                Your score on every CA test and major exam behind the course grades above (released courses only).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {breakdown.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No assessment scores yet. They appear here after you take a CA test or exam in a released course.</p>
+              ) : (
+                <div className="space-y-3">
+                  {Object.entries(
+                    breakdown.reduce<Record<string, BreakdownItem[]>>((acc, item) => {
+                      const key = item.courseId;
+                      if (!acc[key]) acc[key] = [];
+                      acc[key].push(item);
+                      return acc;
+                    }, {})
+                  ).map(([cid, items]) => (
+                    <div key={cid} className="rounded-lg border p-3">
+                      <p className="text-sm font-medium">
+                        {((items[0].courseCode || "") + " " + (items[0].courseName || "")).trim() || "Course"}
+                      </p>
+                      <ul className="mt-2 space-y-1">
+                        {items.map((it) => (
+                          <li key={it.examId} className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-medium">{it.title}</span>
+                            <Badge variant="outline">{it.assessmentKind === "ca_test" ? "CA test" : "Major exam"}</Badge>
+                            <span>
+                              {it.score}/{it.maxScore} ({it.percent}%)
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>

@@ -44,6 +44,20 @@ interface ResultRow {
   adminOverride?: boolean;
 }
 
+// PR A4 — assessment-level breakdown
+type BreakdownCell = { score: number; maxScore: number; percent: number; submittedAt?: string | null };
+interface BreakdownAssessment {
+  examId: string;
+  title: string;
+  assessmentKind: string;
+  dueDate?: string | null;
+  maxScore: number;
+}
+interface CourseBreakdown {
+  assessments: BreakdownAssessment[];
+  byStudent: Record<string, Record<string, BreakdownCell>>;
+}
+
 const CourseResults = () => {
   const [courses, setCourses] = useState<CourseOption[]>([]);
   const [courseId, setCourseId] = useState("");
@@ -53,6 +67,7 @@ const CourseResults = () => {
   const [results, setResults] = useState<ResultRow[]>([]);
   const [recomputing, setRecomputing] = useState(false);
   const [overridingId, setOverridingId] = useState<string | null>(null); // PR A2 (G2)
+  const [breakdown, setBreakdown] = useState<CourseBreakdown>({ assessments: [], byStudent: {} }); // PR A4
 
   const { user } = useAuth();
   const role = (user as any)?.role ?? "";
@@ -84,8 +99,15 @@ const CourseResults = () => {
     }
     setResultsLoading(true);
     try {
-      const res = await api.get("/grades/courses/" + id);
+      const [res, bdRes] = await Promise.all([
+        api.get("/grades/courses/" + id),
+        api.get("/grades/courses/" + id + "/breakdown").catch(() => null), // PR A4
+      ]);
       setResults(Array.isArray(res.data?.results) ? res.data.results : []);
+      setBreakdown({
+        assessments: Array.isArray(bdRes?.data?.assessments) ? bdRes.data.assessments : [],
+        byStudent: bdRes?.data?.byStudent ?? {},
+      });
     } catch {
       toast.error("Failed to load course results");
     } finally {
@@ -338,6 +360,65 @@ const CourseResults = () => {
                 </table>
               </div>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* PR A4 — assessment-level breakdown: components behind the CA average / exam percent */}
+      {courseId && breakdown.assessments.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Assessment breakdown</CardTitle>
+            <CardDescription>
+              Score on each CA test and the major exam. The CA average and exam percent above come from these.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="py-2 pr-3">Student</th>
+                    {breakdown.assessments.map((a) => (
+                      <th key={a.examId} className="px-3 py-2">
+                        {a.title}
+                        <span className="block text-[10px] font-normal normal-case text-muted-foreground">
+                          {a.assessmentKind === "ca_test" ? "CA test" : "Major exam"} · max {a.maxScore}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.map((r) => {
+                    const sid = r.student?._id ?? "";
+                    const cells = breakdown.byStudent[sid] ?? {};
+                    return (
+                      <tr key={r._id} className="border-b last:border-0">
+                        <td className="py-3 pr-3">
+                          <div className="font-medium">{r.student?.name ?? "Unknown student"}</div>
+                        </td>
+                        {breakdown.assessments.map((a) => {
+                          const cell = cells[a.examId];
+                          return (
+                            <td key={a.examId} className="px-3 py-3">
+                              {cell ? (
+                                <span>
+                                  {cell.score}/{cell.maxScore}
+                                  <span className="text-xs text-muted-foreground"> ({cell.percent}%)</span>
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">-</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </CardContent>
         </Card>
       )}

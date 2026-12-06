@@ -24,7 +24,11 @@ export const triggerExamGeneration = async (
       topic,
       difficulty,
       count,
+      assessmentKind,
     } = req.body;
+    // PR A4: the creation UI picks the assessment kind explicitly; generated
+    // quizzes default to CA tests (averaged into the course CA), not major exams.
+    const kind = assessmentKind === "major_exam" ? "major_exam" : "ca_test";
     // The Exam schema's ref is `course` (there is no `subject` field).
     // Older clients send the course id under the `subject` key — accept either.
     const courseId = course ?? subject;
@@ -45,6 +49,7 @@ export const triggerExamGeneration = async (
       dueDate:
         dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Defaults to 1 week.
       isActive: false, // Draft mode.
+      assessmentKind: kind, // PR A4
       questions: [], // Filled up by Inngest.
     });
     const userId = (req as any).user._id;
