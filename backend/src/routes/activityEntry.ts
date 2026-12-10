@@ -10,6 +10,7 @@ import {
   rejectActivityEntry,
   getActivityEntry,
   listActivityEntries,
+  backfillActivityEntries,
 } from "../controllers/activityEntry";
 
 const router = Router();
@@ -65,6 +66,12 @@ router.get("/student/:studentId", protect, getStudentLogbookAll);
  */
 router.get("/student/:studentId/by-department", protect, getStudentLogbookByDepartment);
 router.get("/student/:studentId/:rotationId", protect, getStudentLogbookAll);
+
+/**
+ * POST /activity-entries/backfill
+ * Admin one-shot backfill of department/group/supervisor stamps (pre-B2 entries).
+ */
+router.post("/backfill", protect, authorize(["admin"]), backfillActivityEntries);
 
 /**
  * POST /activity-entries/:entryId/approve

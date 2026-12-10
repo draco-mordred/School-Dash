@@ -274,3 +274,26 @@ export const listActivityEntries = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Failed to list activity entries." });
   }
 };
+
+
+/**
+ * POST /activity-entries/backfill
+ * Admin maintenance: stamp department/group/supervisor onto old entries that
+ * predate per-department logbook stamping (they currently show as "Unassigned").
+ */
+export const backfillActivityEntries = async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    if (user?.role !== "admin") {
+      return res.status(403).json({ status: "Error!", message: "Only admins can run the backfill" });
+    }
+    const outcome = await activityLogbookService.backfillDepartmentStamps();
+    if (!outcome.success) {
+      return res.status(500).json({ status: "Error!", message: outcome.error ?? "Backfill failed" });
+    }
+    return res.status(200).json(outcome);
+  } catch (error) {
+    console.error("Error running activity entry backfill:", error);
+    return res.status(500).json({ status: "Error!", message: "Failed to run the backfill." });
+  }
+};
