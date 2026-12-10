@@ -112,3 +112,31 @@ export const getMyProgression = async (req: Request, res: Response) => {
     return res.status(404).json({ status: "Error", message: (err as Error).message });
   }
 };
+
+// ─── F5 — class progression auto-evaluation + admin sign-off ──────
+export const evaluateClassProgressionHandler = async (req: Request, res: Response) => {
+  try {
+    const { evaluateClassProgression } = await import("../services/progressionService");
+    const evaluation = await evaluateClassProgression(String(req.params.classId));
+    return res.status(200).json({ status: "Success", ...evaluation });
+  } catch (err: any) {
+    const message = (err as Error)?.message ?? String(err);
+    return res.status(message.includes("not found") ? 404 : 500).json({ status: "Error", message });
+  }
+};
+
+export const signOffClassProgressionHandler = async (req: Request, res: Response) => {
+  try {
+    const { signOffClassProgression } = await import("../services/progressionService");
+    const actorId = (req as any).user?._id ?? (req as any).user?.id;
+    const result = await signOffClassProgression({
+      classId: String(req.params.classId),
+      decisions: Array.isArray(req.body?.decisions) ? req.body.decisions : [],
+      actorId,
+      defaultNotes: typeof req.body?.notes === "string" ? req.body.notes : null,
+    });
+    return res.status(200).json({ status: "Success", ...result });
+  } catch (err: any) {
+    return res.status(500).json({ status: "Error", message: (err as Error)?.message ?? String(err) });
+  }
+};

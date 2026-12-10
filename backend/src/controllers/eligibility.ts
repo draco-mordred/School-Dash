@@ -165,3 +165,33 @@ export const setCourseGradeOverride = async (req: Request, res: Response) => {
     res.status(500).json({ status: "Error!", message: (err as Error).message });
   }
 };
+
+// ─── F5 — class-wide eligibility automation (admin) ───────────────
+export const evaluateClassEligibilityHandler = async (req: any, res: any) => {
+  try {
+    const { evaluateClassEligibility } = await import("../services/eligibilityService");
+    const evaluation = await evaluateClassEligibility(String(req.params.classId));
+    return res.status(200).json({ status: "Success", ...evaluation });
+  } catch (err: any) {
+    const message = (err as Error)?.message ?? String(err);
+    return res.status(message.includes("not found") ? 404 : 500).json({ status: "Error!", message });
+  }
+};
+
+export const initClassFinanceHandler = async (req: any, res: any) => {
+  try {
+    const user = (req as any).user;
+    if (user?.role !== "admin") {
+      return res.status(403).json({ status: "Error!", message: "Only admins can seed finance items" });
+    }
+    const { initClassFinanceItems } = await import("../services/eligibilityService");
+    const result = await initClassFinanceItems(String(req.params.classId), String(user._id ?? user.id), {
+      feesAmount: req.body?.feesAmount,
+      clearanceAmount: req.body?.clearanceAmount,
+    });
+    return res.status(200).json({ status: "Success", ...result });
+  } catch (err: any) {
+    const message = (err as Error)?.message ?? String(err);
+    return res.status(message.includes("not found") ? 404 : 500).json({ status: "Error!", message });
+  }
+};

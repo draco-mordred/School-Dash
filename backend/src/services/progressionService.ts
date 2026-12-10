@@ -223,3 +223,96 @@ export const decideStudentProgression = async ({
 
   return record;
 };
+
+// ─── F5 — progression auto-evaluation with admin sign-off ─────────
+// The engine evaluates every student in a class from system data (CourseGrade
+// releases, pass marks, class clock) and RECOMMENDS a decision. Nothing is
+// applied until an admin signs off via signOffClassProgression (which routes
+// each decision through the same audited per-student path).
+
+const recommendedDecisionFor = (evaluation: {
+  pendingCount: number;
+  readyToAdvance: boolean;
+  gradedCount: number;
+}): "advance" | "repeat" | "hold" => {
+  if (evaluation.pendingCount > 0) return "hold";
+  if (evaluation.readyToAdvance) return "advance";
+  if (evaluation.gradedCount > 0) return "repeat";
+  return "hold";
+};
+
+export const evaluateClassProgression = async (classId: string) => {
+  const klass: any = await Class.findById(classId)
+    .select("name academicYear students")
+    .lean();
+  if (!klass) throw new Error("Class not found");
+  const studentIds = (Array.isArray(klass.students) ? klass.students : []).map((s: any) => String(s));
+
+  const rows: any[] = [];
+  for (const sid of studentIds) {
+    try {
+      const snapshot = await getStudentProgression(sid);
+      rows.push({
+        studentId: sid,
+        studentName: snapshot.studentName,
+        className: snapshot.className,
+        currentStepId: snapshot.currentStep?.id ?? null,
+        nextStepId: snapshot.nextStep?.id ?? null,
+        clockSynced: snapshot.clockSynced,
+        evaluation: snapshot.evaluation,
+        recommended: recommendedDecisionFor(snapshot.evaluation),
+      });
+    } catch (err: any) {
+      rows.push({ studentId: sid, error: String(err?.message ?? err) });
+    }
+  }
+
+  return {
+    classId,
+    className: klass.name ?? null,
+    academicYear: klass.academicYear ?? null,
+    total: rows.length,
+    advanceCount: rows.filter((r) => r.recommended === "advance").length,
+    repeatCount: rows.filter((r) => r.recommended === "repeat").length,
+    holdCount: rows.filter((r) => r.recommended === "hold").length,
+    rows,
+  };
+};
+
+// Admin sign-off: apply the signed decisions in bulk. Each decision goes
+// through decideStudentProgression (readiness enforced, class moves applied,
+// ProgressionRecord + activity log written) — failures are reported
+// per-student and never block the rest of the batch.
+export const signOffClassProgression = async ({
+  decisions,
+  actorId,
+  defaultNotes,
+}: {
+  classId: string;
+  decisions: Array<{ studentId: string; decision: string; notes?: string | null }>;
+  actorId: any;
+  defaultNotes?: string | null;
+}) => {
+  const applied: any[] = [];
+  const failed: any[] = [];
+  for (const d of Array.isArray(decisions) ? decisions : []) {
+    const decision = String(d?.decision ?? "");
+    const sid = String(d?.studentId ?? "");
+    if (!sid || !["advance", "repeat", "hold"].includes(decision)) {
+      failed.push({ studentId: sid, decision, message: "Invalid student or decision" });
+      continue;
+    }
+    try {
+      const record = await decideStudentProgression({
+        studentId: sid,
+        decision: decision as "advance" | "repeat" | "hold",
+        actorId,
+        notes: d.notes ?? defaultNotes ?? null,
+      });
+      applied.push({ studentId: sid, decision, recordId: String((record as any)?._id ?? "") });
+    } catch (err: any) {
+      failed.push({ studentId: sid, decision, message: String(err?.message ?? err) });
+    }
+  }
+  return { appliedCount: applied.length, failedCount: failed.length, applied, failed };
+};

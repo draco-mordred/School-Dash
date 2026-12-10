@@ -7,6 +7,8 @@ import {
   upsertStudentClearance,
   getMyClearance,
   setCourseGradeOverride,
+  evaluateClassEligibilityHandler,
+  initClassFinanceHandler,
 } from "../controllers/eligibility";
 
 // PR G2 — exam-eligibility / result-release-gate routes.
@@ -25,5 +27,9 @@ eligibilityRouter.post(
   authorize(["admin"]),
   setCourseGradeOverride
 );
+
+// F5 — class-wide eligibility automation (admin only)
+eligibilityRouter.get("/classes/:classId/evaluate", protect, authorize(["admin"]), evaluateClassEligibilityHandler);
+eligibilityRouter.post("/classes/:classId/finance-init", protect, authorize(["admin"]), initClassFinanceHandler);
 
 export default eligibilityRouter;

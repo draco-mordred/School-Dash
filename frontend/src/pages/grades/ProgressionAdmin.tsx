@@ -99,6 +99,69 @@ const ProgressionAdmin = () => {
   const [notes, setNotes] = useState("");
   const [deciding, setDeciding] = useState(false);
 
+  // F5 — class auto-evaluation + batch admin sign-off
+  const [progClassOptions, setProgClassOptions] = useState<Array<{ id: string; name: string; studentCount: number }>>([]);
+  const [progClassId, setProgClassId] = useState("");
+  const [classEvaluation, setClassEvaluation] = useState<any | null>(null);
+  const [progEvalLoading, setProgEvalLoading] = useState(false);
+  const [rowDecisions, setRowDecisions] = useState<Record<string, string>>({});
+  const [batchNotes, setBatchNotes] = useState("");
+  const [signingOff, setSigningOff] = useState(false);
+
+  const loadProgClassOptions = useCallback(async () => {
+    try {
+      const res = await api.get("/rotation-schedules/generator-options", { timeout: 90000 });
+      setProgClassOptions(res.data?.classes ?? []);
+    } catch {
+      // silent — optional panel
+    }
+  }, []);
+
+  const evaluateClassProgression = async () => {
+    if (!progClassId) return;
+    setProgEvalLoading(true);
+    try {
+      const res = await api.get("/progression/classes/" + progClassId + "/auto-evaluation");
+      setClassEvaluation(res.data ?? null);
+      setRowDecisions({});
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to auto-evaluate the class");
+    } finally {
+      setProgEvalLoading(false);
+    }
+  };
+
+  const signOffBatch = async () => {
+    if (!progClassId || !classEvaluation) return;
+    const decisions = (classEvaluation.rows ?? [])
+      .filter((r: any) => !r.error && rowDecisions[r.studentId] && rowDecisions[r.studentId] !== "skip")
+      .map((r: any) => ({ studentId: r.studentId, decision: rowDecisions[r.studentId] }));
+    if (decisions.length === 0) {
+      toast.error("Choose a decision (advance / repeat / hold) for at least one student");
+      return;
+    }
+    setSigningOff(true);
+    try {
+      const res = await api.post("/progression/classes/" + progClassId + "/sign-off", {
+        decisions,
+        notes: batchNotes || null,
+      });
+      const applied = res.data?.appliedCount ?? 0;
+      const failed = res.data?.failedCount ?? 0;
+      toast.success("Signed off " + applied + " decision(s)" + (failed > 0 ? " — " + failed + " failed (see below)" : ""));
+      setClassEvaluation((prev: any) => (prev ? { ...prev, lastFailed: res.data?.failed ?? [] } : prev));
+      setRowDecisions({});
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Sign-off failed");
+    } finally {
+      setSigningOff(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadProgClassOptions();
+  }, [loadProgClassOptions]);
+
   const loadPolicy = useCallback(async () => {
     setPolicyLoading(true);
     try {
@@ -492,6 +555,130 @@ const ProgressionAdmin = () => {
               Select a student above.
             </div>
           )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users2 className="h-4 w-4" /> Class auto-evaluation &amp; sign-off
+          </CardTitle>
+          <CardDescription>
+            The engine evaluates every student from system data (grades, releases, class clock)
+            and recommends advance / repeat / hold. Nothing is applied until you sign off —
+            each decision goes through the same audited per-student path.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[240px] flex-1 space-y-1">
+              <Label htmlFor="pa-class">Class</Label>
+              <select
+                id="pa-class"
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                value={progClassId}
+                onChange={(e) => { setProgClassId(e.target.value); setClassEvaluation(null); setRowDecisions({}); }}
+              >
+                <option value="">Select a class…</option>
+                {progClassOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.studentCount} student{c.studentCount === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button onClick={() => void evaluateClassProgression()} disabled={progEvalLoading || !progClassId}>
+              {progEvalLoading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Users2 className="mr-1 h-4 w-4" />}
+              Auto-evaluate class
+            </Button>
+          </div>
+          {classEvaluation ? (
+            <>
+              <div className="max-h-96 overflow-auto rounded-xl border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="p-2">Student</th>
+                      <th className="p-2">Graded</th>
+                      <th className="p-2">Failed</th>
+                      <th className="p-2">Pending</th>
+                      <th className="p-2">Recommended</th>
+                      <th className="p-2">Sign-off decision</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {classEvaluation.rows.map((r: any) => (
+                      <tr key={r.studentId} className="border-t align-top">
+                        <td className="p-2 font-medium">
+                          {r.studentName ?? "Student"}
+                          {(r.evaluation?.blockers ?? []).length > 0 ? (
+                            <div className="text-xs font-normal text-muted-foreground">{(r.evaluation?.blockers ?? []).join("; ")}</div>
+                          ) : null}
+                        </td>
+                        <td className="p-2">{r.evaluation?.gradedCount ?? "—"}</td>
+                        <td className="p-2">{r.evaluation?.failedCount ?? "—"}</td>
+                        <td className="p-2">{r.evaluation?.pendingCount ?? "—"}</td>
+                        <td className="p-2">
+                          {r.error ? (
+                            <span className="text-xs text-muted-foreground">error</span>
+                          ) : r.recommended === "advance" ? (
+                            <Badge>Advance</Badge>
+                          ) : r.recommended === "repeat" ? (
+                            <Badge variant="destructive">Repeat</Badge>
+                          ) : (
+                            <Badge variant="outline">Hold</Badge>
+                          )}
+                        </td>
+                        <td className="p-2">
+                          {r.error ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : (
+                            <select
+                              className="h-8 rounded-md border bg-background px-2 text-xs"
+                              value={rowDecisions[r.studentId] ?? "skip"}
+                              onChange={(e) =>
+                                setRowDecisions((prev) => ({ ...prev, [r.studentId]: e.target.value }))
+                              }
+                            >
+                              <option value="skip">— skip —</option>
+                              <option value="advance">Advance</option>
+                              <option value="repeat">Repeat</option>
+                              <option value="hold">Hold</option>
+                            </select>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {(classEvaluation.lastFailed ?? []).length > 0 ? (
+                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs">
+                  {(classEvaluation.lastFailed as any[]).map((f, i) => (
+                    <div key={i}>• {f.studentId}: {f.message}</div>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[240px] flex-1 space-y-1">
+                  <Label htmlFor="pa-batch-notes">Batch note (optional)</Label>
+                  <Input
+                    id="pa-batch-notes"
+                    placeholder="e.g. End-of-session progression sign-off"
+                    value={batchNotes}
+                    onChange={(e) => setBatchNotes(e.target.value)}
+                  />
+                </div>
+                <Button onClick={() => void signOffBatch()} disabled={signingOff}>
+                  {signingOff ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <GraduationCap className="mr-1 h-4 w-4" />}
+                  Sign off selected decisions
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {classEvaluation.advanceCount} advance · {classEvaluation.repeatCount} repeat ·{" "}
+                {classEvaluation.holdCount} hold (recommendations; rows default to skip).
+              </p>
+            </>
+          ) : null}
         </CardContent>
       </Card>
     </div>

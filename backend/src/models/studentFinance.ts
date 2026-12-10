@@ -2,6 +2,9 @@ import mongoose, { Schema, Document } from "mongoose";
 
 // PR G2 — school fees + departmental clearance (MANUAL ADMIN ENTRY v1).
 // One doc per student per academic year; admins toggle items paid/unpaid.
+// F5 — items carry a source: "manual" (admin entry — the default while no
+// payment gateway is connected) or "system" (auto-recorded by a payment
+// source). Eligibility treats both the same; the source is provenance.
 export type FinanceItemKind = "school_fees" | "departmental_clearance";
 
 export interface IFinanceItem {
@@ -13,6 +16,7 @@ export interface IFinanceItem {
   paidAt: Date | null;
   recordedBy: mongoose.Types.ObjectId | null;
   note: string;
+  source?: "manual" | "system";
 }
 
 export interface IStudentFinance extends Document {
@@ -31,6 +35,7 @@ const FinanceItemSchema = new Schema(
     paidAt: { type: Date, default: null },
     recordedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     note: { type: String, default: "" },
+  source: { type: String, enum: ["manual", "system"], default: "manual" },
   },
   { timestamps: { createdAt: false, updatedAt: false } }
 );

@@ -76,6 +76,52 @@ const EligibilityAdmin = () => {
   const [clearanceLoading, setClearanceLoading] = useState(false);
   const [savingClearance, setSavingClearance] = useState(false);
 
+  // F5 — class-wide auto-evaluation (attendance + CA from system data)
+  const [classOptions, setClassOptions] = useState<Array<{ id: string; name: string; studentCount: number }>>([]);
+  const [evalClassId, setEvalClassId] = useState("");
+  const [classEvaluation, setClassEvaluation] = useState<any | null>(null);
+  const [classEvalLoading, setClassEvalLoading] = useState(false);
+  const [seedingFinance, setSeedingFinance] = useState(false);
+
+  const loadClassOptions = useCallback(async () => {
+    try {
+      const res = await api.get("/rotation-schedules/generator-options", { timeout: 90000 });
+      setClassOptions(res.data?.classes ?? []);
+    } catch {
+      // silent — the class-wide panel is optional until a class is chosen
+    }
+  }, []);
+
+  const evaluateClass = async () => {
+    if (!evalClassId) return;
+    setClassEvalLoading(true);
+    try {
+      const res = await api.get("/eligibility/classes/" + evalClassId + "/evaluate");
+      setClassEvaluation(res.data ?? null);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to evaluate the class");
+    } finally {
+      setClassEvalLoading(false);
+    }
+  };
+
+  const seedClassFinance = async () => {
+    if (!evalClassId) return;
+    setSeedingFinance(true);
+    try {
+      const res = await api.post("/eligibility/classes/" + evalClassId + "/finance-init", {});
+      toast.success("Seeded fees & clearance items for " + (res.data?.seeded ?? 0) + " student(s)");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to seed finance items");
+    } finally {
+      setSeedingFinance(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadClassOptions();
+  }, [loadClassOptions]);
+
   const loadPolicy = useCallback(async () => {
     setPolicyLoading(true);
     try {
@@ -414,6 +460,87 @@ const EligibilityAdmin = () => {
               Select a student above to manage their clearance.
             </div>
           )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4" /> Class-wide eligibility (automatic)
+          </CardTitle>
+          <CardDescription>
+            Attendance and CA averages are computed automatically from system data for every
+            student in the class. Fees and clearance stay manual until a payment source is
+            connected — seed the unpaid items below, then mark them paid per student.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[240px] flex-1 space-y-1">
+              <Label htmlFor="ea-class">Class</Label>
+              <select
+                id="ea-class"
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                value={evalClassId}
+                onChange={(e) => { setEvalClassId(e.target.value); setClassEvaluation(null); }}
+              >
+                <option value="">Select a class…</option>
+                {classOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.studentCount} student{c.studentCount === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button onClick={() => void evaluateClass()} disabled={classEvalLoading || !evalClassId}>
+              {classEvalLoading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-1 h-4 w-4" />}
+              Evaluate class
+            </Button>
+            <Button variant="outline" onClick={() => void seedClassFinance()} disabled={seedingFinance || !evalClassId}>
+              {seedingFinance ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Seed fees &amp; clearance items
+            </Button>
+          </div>
+          {classEvaluation ? (
+            <div className="max-h-96 overflow-auto rounded-xl border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="p-2">Student</th>
+                    <th className="p-2">Eligible</th>
+                    <th className="p-2">Attendance</th>
+                    <th className="p-2">CA avg</th>
+                    <th className="p-2">Outstanding issues</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {classEvaluation.results.map((r: any) => (
+                    <tr key={r.studentId} className="border-t align-top">
+                      <td className="p-2 font-medium">{r.studentName ?? "Student"}</td>
+                      <td className="p-2">
+                        {r.error ? (
+                          <span className="text-xs text-muted-foreground">error</span>
+                        ) : r.eligible ? (
+                          <Badge>Eligible</Badge>
+                        ) : (
+                          <Badge variant="destructive">Withheld</Badge>
+                        )}
+                      </td>
+                      <td className="p-2">{r.attendancePercent == null ? "—" : r.attendancePercent + "%"}</td>
+                      <td className="p-2">{r.caAveragePercent == null ? "—" : r.caAveragePercent + "%"}</td>
+                      <td className="p-2 text-xs text-muted-foreground">
+                        {r.error ? r.error : (r.issues ?? []).length > 0 ? (r.issues ?? []).join("; ") : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {classEvaluation ? (
+            <p className="text-xs text-muted-foreground">
+              {classEvaluation.eligibleCount} of {classEvaluation.total} students fully eligible.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
     </div>
