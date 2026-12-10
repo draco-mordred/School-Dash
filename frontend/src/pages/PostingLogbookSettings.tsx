@@ -169,7 +169,8 @@ export default function PostingLogbookSettings() {
         <p className="text-muted-foreground mt-2 max-w-3xl">
           Set the total number of logbook entries required per student for a posting, and your team&apos;s weekly
           schedule. Days tagged as theatre, clinic or ward round are auto-signed in students&apos; logbooks when their
-          clinical attendance is recorded as present.
+          clinical attendance is recorded as present. A team&apos;s weekly schedule can only be saved by that team&apos;s
+          department-group supervisor or unit-group supervisor (admins can always edit).
         </p>
       </div>
 

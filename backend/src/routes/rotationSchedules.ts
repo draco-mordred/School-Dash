@@ -18,7 +18,9 @@ router.get('/class/:classId/posting-layout', protect, authorize(['admin', 'teach
 router.patch('/:id/windows/:index', protect, authorize(['admin','teacher']), updateWindowInSchedule);
 router.patch('/:id', protect, authorize(['admin','teacher']), updateRotationSchedule);
 router.patch('/:id/postings/:postingName', protect, authorize(['admin','teacher']), updatePostingInSchedule);
-router.patch('/:id/logbook-settings', protect, authorize(['admin','teacher']), updatePostingLogbookSettings);
+// F3 — unit-group supervisors are often unitconsultant/unitresident; the
+// per-group supervisor check lives inside the controller.
+router.patch('/:id/logbook-settings', protect, authorize(['admin','teacher','unitconsultant','unitresident']), updatePostingLogbookSettings);
 router.delete('/:id/postings/:postingName', protect, authorize(['admin','teacher']), deletePostingFromSchedule);
 // Development-only: return the first rotation schedule without auth for inspection
 if (process.env.NODE_ENV === 'development') {

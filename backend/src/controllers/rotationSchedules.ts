@@ -863,6 +863,28 @@ export const updatePostingLogbookSettings = async (req: Request, res: Response) 
       if (isNaN(gIdx) || gIdx < 0 || gIdx >= groups.length) {
         return res.status(400).json({ message: 'Invalid groupIndex' });
       }
+      // F3 — team weekly schedule settings are restricted to the
+      // department-group supervisor, the unit-group supervisors of THIS
+      // group (resolved from the timeline windows), and admins.
+      const requesterId = String((req as any).user?._id ?? '');
+      const requesterRole = String((req as any).user?.role ?? '');
+      const groupSupervisorId = groups[gIdx]?.supervisor ? String(groups[gIdx].supervisor) : null;
+      const timelineWindows = Array.isArray((plan.meta as any)?.timeline) ? (plan.meta as any).timeline : [];
+      const unitSupervisorIds = new Set<string>();
+      for (const win of timelineWindows) {
+        if (Number(win?.departmentGroupIndex) === gIdx && win?.supervisorId) {
+          unitSupervisorIds.add(String(win.supervisorId));
+        }
+      }
+      const isScheduleAuthorized =
+        requesterRole === 'admin' ||
+        (groupSupervisorId !== null && groupSupervisorId === requesterId) ||
+        unitSupervisorIds.has(requesterId);
+      if (!isScheduleAuthorized) {
+        return res.status(403).json({
+          message: 'Only the department-group supervisor, a unit-group supervisor of this team, or an admin can edit its weekly schedule',
+        });
+      }
       groups[gIdx].weeklySchedule = weeklySchedule.map((item: any) => ({
         day: Number(item?.day),
         activityType: String(item?.activityType || ''),
