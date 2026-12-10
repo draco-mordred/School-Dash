@@ -4,6 +4,8 @@ import CourseGrade from "../models/courseGrade";
 import Attendance from "../models/attendance";
 import ClinicalAttendance from "../models/clinicalAttendance";
 import Institution from "../models/institution";
+import User from "../models/user";
+import ClassModel from "../models/classes";
 import {
   DEFAULT_ELIGIBILITY_POLICY,
   computeEligibilityIssues,
@@ -198,4 +200,97 @@ export const setGradeAdminOverride = async (
     { new: true }
   );
   return grade;
+};
+
+// ─── F5 — automation over system data ─────────────────────────────
+// Attendance and CA averages are ALWAYS computed from system data (lecture +
+// clinical attendance records, CourseGrade CA fields). Fees/clearance stay
+// MANUAL until a payment source is connected: they gate only what an admin
+// recorded. Everything below just removes the student-by-student toil.
+
+// Class-wide eligibility snapshot: one evaluation per student, computed live.
+export const evaluateClassEligibility = async (classId: string) => {
+  const klass: any = await ClassModel.findById(classId)
+    .select("name academicYear students")
+    .lean();
+  if (!klass) throw new Error("Class not found");
+  const studentIds = (Array.isArray(klass.students) ? klass.students : []).map((s: any) => String(s));
+
+  const names = new Map<string, string>();
+  if (studentIds.length > 0) {
+    const docs: any[] = await User.find({ _id: { $in: studentIds } }).select("name").lean();
+    for (const d of docs) names.set(String(d._id), String(d.name ?? "Student"));
+  }
+
+  const results: any[] = [];
+  for (const sid of studentIds) {
+    try {
+      const evaluation = await evaluateStudentEligibility(sid);
+      results.push({ studentId: sid, studentName: names.get(sid) ?? "Student", ...evaluation });
+    } catch (err: any) {
+      results.push({ studentId: sid, studentName: names.get(sid) ?? "Student", error: String(err?.message ?? err) });
+    }
+  }
+
+  return {
+    classId,
+    className: klass.name ?? null,
+    academicYear: klass.academicYear ?? null,
+    total: results.length,
+    eligibleCount: results.filter((r) => r.eligible === true).length,
+    results,
+  };
+};
+
+// Seed the MANUAL fees/clearance items for every student in a class in one
+// action. Existing items are never touched (an admin's paid state is
+// preserved) — only missing kinds are added, tagged source: "manual".
+export const initClassFinanceItems = async (
+  classId: string,
+  recordedBy: string,
+  options?: { feesAmount?: number; clearanceAmount?: number }
+) => {
+  const klass: any = await ClassModel.findById(classId).select("students").lean();
+  if (!klass) throw new Error("Class not found");
+  const studentIds = (Array.isArray(klass.students) ? klass.students : []).map((s: any) => String(s));
+  const now = new Date();
+  let seeded = 0;
+  for (const sid of studentIds) {
+    const finance: any = await getOrInitStudentFinance(sid);
+    const items: any[] = finance?.items ?? [];
+    const kinds = new Set(items.map((i: any) => i.kind));
+    const toAdd: any[] = [];
+    if (!kinds.has("school_fees")) {
+      toAdd.push({
+        kind: "school_fees",
+        label: "School fees",
+        amount: Number(options?.feesAmount) || 0,
+        currency: "NGN",
+        paid: false,
+        paidAt: null,
+        recordedBy: toObjectId(recordedBy),
+        note: "",
+        source: "manual",
+      });
+    }
+    if (!kinds.has("departmental_clearance")) {
+      toAdd.push({
+        kind: "departmental_clearance",
+        label: "Departmental clearance",
+        amount: Number(options?.clearanceAmount) || 0,
+        currency: "NGN",
+        paid: false,
+        paidAt: null,
+        recordedBy: toObjectId(recordedBy),
+        note: "",
+        source: "manual",
+      });
+    }
+    if (toAdd.length > 0) {
+      finance.items = [...items, ...toAdd];
+      await finance.save();
+      seeded += 1;
+    }
+  }
+  return { total: studentIds.length, seeded };
 };
