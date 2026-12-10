@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Award, BookOpen, Download, FilePlus2, Pencil, PenLine, Trash2, X } from "lucide-react";
+import { Award, BookOpen, Download, FilePlus2, History, Pencil, PenLine, Trash2, X } from "lucide-react";
 
 // PR B4 — per-department logbooks: staff/admin management UI.
 // Logbooks as cards, pages as editable sections (activity collection blocks),
@@ -101,6 +101,24 @@ export default function DepartmentLogbooks() {
   const [pending, setPending] = useState<PendingEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  // Pre-B2 backfill — stamp department/group/supervisor onto old entries that
+  // show under "Unassigned" (admin-only one-shot maintenance action).
+  const [backfilling, setBackfilling] = useState(false);
+  const runBackfill = async () => {
+    setBackfilling(true);
+    try {
+      const res = await api.post("/activity-entries/backfill", {}, { timeout: 120000 });
+      const o = res.data ?? {};
+      toast.success(
+        "Backfill done: " + (o.updated ?? 0) + " of " + (o.scanned ?? 0) + " entries stamped (" + (o.stillUnassigned ?? 0) + " left unassigned)"
+      );
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.response?.data?.error || "Backfill failed");
+    } finally {
+      setBackfilling(false);
+    }
+  };
 
   const [showNewBook, setShowNewBook] = useState(false);
   const [newDeptLabel, setNewDeptLabel] = useState("");
@@ -381,6 +399,11 @@ export default function DepartmentLogbooks() {
           {isAdmin && (
             <Button variant="outline" onClick={() => setShowNewBook(true)}>
               <FilePlus2 className="mr-2 h-4 w-4" /> New logbook
+            </Button>
+          )}
+          {isAdmin && (
+            <Button variant="outline" onClick={() => void runBackfill()} disabled={backfilling}>
+              <History className="mr-2 h-4 w-4" /> {backfilling ? "Backfilling..." : "Backfill old entries"}
             </Button>
           )}
         </div>

@@ -559,6 +559,124 @@ export class ActivityLogbookService {
       };
     }
   }
+  /**
+   * Pre-B2 backfill: old entries predate per-department stamping and show under
+   * "Unassigned". For every entry with no department, derive
+   * department/departmentName/groupLabel/supervisorName from (in order):
+   *   1. the student's RotationPlan timeline window covering entryDate;
+   *   2. the linked clinical attendance session (supervisor / group label);
+   *   3. the entry's unit (name-based department resolution).
+   * Existing non-empty stamps are never overwritten (only empty department
+   * entries are considered).
+   */
+  async backfillDepartmentStamps(): Promise<{
+    success: boolean;
+    scanned?: number;
+    updated?: number;
+    stillUnassigned?: number;
+    byMethod?: Record<string, number>;
+    error?: string;
+  }> {
+    try {
+      const entries: any[] = await ActivityEntryModel.find({
+        $or: [{ department: "" }, { department: null }, { department: { $exists: false } }],
+      })
+        .populate("unit", "name department")
+        .lean();
+      const plansByStudent = new Map<string, any[]>();
+      const byMethod: Record<string, number> = { rotation_plan: 0, clinical_session: 0, unit: 0 };
+      let updated = 0;
+      for (const entry of entries) {
+        const studentId = String(entry.student?._id ?? entry.student);
+        const entryDate = entry.entryDate ? new Date(entry.entryDate) : null;
+        let set: Record<string, string> = {};
+        let method = "";
+        if (entryDate) {
+          let plans = plansByStudent.get(studentId);
+          if (!plans) {
+            plans = await RotationPlan.find({ "meta.timeline.studentIds": studentId })
+              .sort({ createdAt: -1 })
+              .lean();
+            plansByStudent.set(studentId, plans);
+          }
+          for (const plan of plans ?? []) {
+            const windows: any[] = plan?.meta?.timeline ?? [];
+            const win = windows.find((w) => {
+              const start = w.startDate ? new Date(w.startDate) : null;
+              const end = w.endDate ? new Date(w.endDate) : null;
+              const ids = (w.studentIds ?? []).map((s: any) => String(s));
+              if (!start || !end || ids.indexOf(studentId) < 0) return false;
+              return entryDate >= start && entryDate <= end;
+            });
+            if (!win) continue;
+            const resolved = resolveDepartmentFromLabels(
+              win.departmentCode,
+              win.departmentName,
+              win.departmentGroupLabel,
+              win.unitGroupLabel
+            );
+            if (!resolved) continue;
+            set = {
+              department: resolved.code,
+              departmentName: win.departmentName || resolved.name,
+              groupLabel: win.unitGroupLabel || win.departmentGroupLabel || "",
+              supervisorName: win.supervisorName || win.departmentSupervisorName || "",
+            };
+            method = "rotation_plan";
+            break;
+          }
+        }
+        if (!method && entry.clinicalSessionId) {
+          const session: any = await mongoose
+            .model("ClinicalAttendance")
+            .findById(entry.clinicalSessionId)
+            .select("supervisorName supervisorGroupLabel department")
+            .lean()
+            .catch(() => null);
+          if (session) {
+            const resolved = resolveDepartmentFromLabels(session.department, session.supervisorGroupLabel);
+            const supervisorName = String(session.supervisorName || "");
+            const groupLabel = String(session.supervisorGroupLabel || "");
+            if (resolved || supervisorName || groupLabel) {
+              set = {
+                ...(resolved ? { department: resolved.code, departmentName: resolved.name } : {}),
+                ...(groupLabel ? { groupLabel } : {}),
+                ...(supervisorName ? { supervisorName } : {}),
+              };
+              method = "clinical_session";
+            }
+          }
+        }
+        if (!method && entry.unit) {
+          const unit: any = entry.unit;
+          const label = unit.department || unit.name || "";
+          const resolved = resolveDepartmentFromLabels(label, unit.name);
+          if (resolved) {
+            set = { department: resolved.code, departmentName: unit.department || resolved.name };
+            method = "unit";
+          }
+        }
+        if (method && Object.keys(set).length > 0) {
+          await ActivityEntryModel.updateOne({ _id: entry._id }, { $set: set });
+          byMethod[method] = (byMethod[method] ?? 0) + 1;
+          updated += 1;
+        }
+      }
+      return {
+        success: true,
+        scanned: entries.length,
+        updated,
+        stillUnassigned: entries.length - updated,
+        byMethod,
+      };
+    } catch (error) {
+      console.error("Error backfilling activity entry stamps:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Failed to backfill logbook stamps.",
+      };
+    }
+  }
 }
 
 export default new ActivityLogbookService();
