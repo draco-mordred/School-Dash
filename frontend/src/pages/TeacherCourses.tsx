@@ -753,6 +753,34 @@ export default function TeacherCourses() {
     }, 260);
   };
 
+  // Inner detail view (merged Subjects view): clicking a course card drills
+  // into a full-page view of that course and its subjects.
+  const [detailCourse, setDetailCourse] = useState<Course | null>(null);
+  const [detailSubjects, setDetailSubjects] = useState<Subject[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const openCourseDetail = async (course: Course) => {
+    setDetailCourse(course);
+    setDetailLoading(true);
+    setDetailSubjects([]);
+    if (subjectsPanelCourseId) {
+      closeSubjectsPanel();
+    }
+    try {
+      if (Array.isArray(course.subjects) && course.subjects.length > 0) {
+        setDetailSubjects(course.subjects);
+      } else {
+        const { data } = await api.get("/courses/" + course._id);
+        setDetailSubjects(Array.isArray(data.subjects) ? data.subjects : []);
+      }
+    } catch (err: unknown) {
+      console.error("Failed to fetch subjects:", err);
+      toast.error("Failed to load subjects for this course");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   const [courseEditForm, setCourseEditForm] = useState({
     name: "",
     code: "",
@@ -1087,6 +1115,117 @@ export default function TeacherCourses() {
             This page is for Teachers and Admins only.
           </p>
         </div>
+      </div>
+    );
+  }
+
+  // Inner detail view: full-page subjects drill-down for one course
+  if (detailCourse) {
+    const lecturers = Array.isArray(detailCourse.lecturer)
+      ? detailCourse.lecturer
+          .map((l) => l?.name)
+          .filter(Boolean)
+          .join(", ")
+      : "";
+    return (
+      <div className="space-y-4 p-4 md:p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => setDetailCourse(null)}>
+            <ChevronRight className="mr-2 h-4 w-4 rotate-180" /> All courses
+          </Button>
+          <div>
+            <h1 className="text-xl font-semibold">{detailCourse.name}</h1>
+            <p className="text-sm text-muted-foreground">
+              {[detailCourse.code, detailCourse.courseID].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Subjects in this course</CardTitle>
+            <CardDescription>
+              {detailLoading
+                ? "Loading subjects..."
+                : detailSubjects.length +
+                  " subject" +
+                  (detailSubjects.length === 1 ? "" : "s") +
+                  " under " +
+                  detailCourse.code}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {detailLoading ? (
+              <div className="space-y-2">
+                <Skeleton className="h-12 rounded-lg" />
+                <Skeleton className="h-12 rounded-lg" />
+                <Skeleton className="h-12 rounded-lg" />
+              </div>
+            ) : detailSubjects.length === 0 ? (
+              <p className="rounded-xl border border-dashed bg-muted/20 p-8 text-center text-sm text-muted-foreground">
+                No subjects assigned to this course yet. Use "Add Subject" on the
+                course card in the list.
+              </p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {detailSubjects.map((subject, idx) => (
+                  <div
+                    key={subject._id}
+                    className="flex items-start justify-between gap-3 rounded-lg border p-3"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {String(idx + 1).padStart(2, "0")}. {subject.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {[
+                          subject.code,
+                          subject.subjectID,
+                          subject.semester ? "Semester " + subject.semester : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "No code"}
+                      </p>
+                    </div>
+                    <Badge variant="outline">Subject</Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Course details</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm md:grid-cols-2">
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Course group</p>
+              <p>{detailCourse.courseID || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Semester</p>
+              <p>{detailCourse.semester ? "Semester " + detailCourse.semester : "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Department</p>
+              <p>{detailCourse.department?.name ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Unit</p>
+              <p>{detailCourse.unit?.name ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Assigned HOD</p>
+              <p>{detailCourse.department?.head?.name ?? "Not assigned"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Lecturers</p>
+              <p>{lecturers || "Not assigned"}</p>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -1760,6 +1899,7 @@ export default function TeacherCourses() {
                       ref={(el) => {
                         cardRefs.current[course._id] = el;
                       }}
+                      onClick={() => void openCourseDetail(course)}
                       onMouseEnter={() => handleCourseHover(course._id)}
                       onMouseMove={() => updateCardPointer(course._id, 0, 0)}
                       onMouseLeave={() => handleCourseHoverEnd()}
@@ -1853,7 +1993,7 @@ export default function TeacherCourses() {
                             className="w-full"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void handleViewSubjects(course, e);
+                              void openCourseDetail(course);
                             }}
                           >
                             View Subjects
