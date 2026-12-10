@@ -82,6 +82,7 @@ export const sidebardata = {
         { title: "Grading Policy", url: "/grades/policy", roles: ["admin"] },
         { title: "Eligibility & Clearance", url: "/grades/eligibility", roles: ["admin"] },
         { title: "Progression", url: "/grades/progression", roles: ["admin"] },
+        { title: "Report Cards", url: "/grades/report-cards", roles: ["admin"] }, // PR A5
       ],
     },
     {
