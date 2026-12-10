@@ -9,6 +9,7 @@ import {
   getMyResults,
   getCourseBreakdown,
   getMyBreakdown,
+  getClassReportCards,
 } from "../controllers/grades";
 
 // PR G1 — grading/GPA routes.
@@ -25,5 +26,7 @@ gradesRouter.get("/my", protect, authorize(["student"]), getMyResults);
 // PR A4 — assessment-level breakdowns
 gradesRouter.get("/courses/:courseId/breakdown", protect, authorize(staff), getCourseBreakdown);
 gradesRouter.get("/my/breakdown", protect, authorize(["student"]), getMyBreakdown);
+
+gradesRouter.get("/report-cards", protect, authorize(["admin"]), getClassReportCards); // PR A5
 
 export default gradesRouter;

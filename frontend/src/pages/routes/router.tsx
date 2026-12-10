@@ -51,6 +51,7 @@ import MyLogbook from "@/pages/logbook/MyLogbook"; // PR B5 — new student logb
 import MyResults from "@/pages/grades/MyResults"; // PR A1 (G1)
 import EligibilityAdmin from "@/pages/grades/EligibilityAdmin"; // PR A2 (G2)
 import ProgressionAdmin from "@/pages/grades/ProgressionAdmin"; // PR A3 (G3)
+import ReportCardsAdmin from "@/pages/grades/ReportCardsAdmin"; // PR A5
 import CourseResults from "@/pages/grades/CourseResults"; // PR A1 (G1)
 import GradingPolicySettings from "@/pages/grades/GradingPolicySettings"; // PR A1 (G1)
 import ClinicalSchedules from "@/pages/clinical-schedules/ClinicalSchedules";
@@ -171,6 +172,13 @@ const ProgressionAdminRoute = () => {
   const { user } = useAuth();
   if (user?.role !== "admin") return <NotFound />;
   return <ProgressionAdmin />;
+};
+
+// PR A5 — class report cards (session + cumulative GPA, exports) are admin-only
+const ReportCardsRoute = () => {
+  const { user } = useAuth();
+  if (user?.role !== "admin") return <NotFound />;
+  return <ReportCardsAdmin />;
 };
 
 // PR E2 — dashboard consolidation: /dashboard is the students' home and
@@ -427,6 +435,10 @@ export const router = createBrowserRouter([
             path: "grades/progression",
             element: <ProgressionAdminRoute />,
           }, // PR A3 (G3)
+          {
+            path: "grades/report-cards",
+            element: <ReportCardsRoute />,
+          }, // PR A5
           {
             path: "rotation-teams",
             element: <ClinicalRotations />,

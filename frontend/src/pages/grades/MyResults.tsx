@@ -80,12 +80,22 @@ interface BreakdownItem {
   submittedAt?: string | null;
 }
 
+// PR A5 — per-session GPA (the headline figure stays cumulative)
+interface SessionGpa {
+  academicYearId: string | null;
+  name: string;
+  gpa: number;
+  courseCount: number;
+  creditUnits: number;
+}
+
 const MyResults = () => {
   const [loading, setLoading] = useState(true);
   const [results, setResults] = useState<CourseGradeRow[]>([]);
   const [withheld, setWithheld] = useState<WithheldRow[]>([]);
   const [gpa, setGpa] = useState<number | null>(null);
   const [gpaScale, setGpaScale] = useState(5);
+  const [sessions, setSessions] = useState<SessionGpa[]>([]); // PR A5
   const [bands, setBands] = useState<GradeBand[]>([]);
   const [elig, setElig] = useState<EligibilityInfo | null>(null); // PR A2 (G2)
   const [breakdown, setBreakdown] = useState<BreakdownItem[]>([]); // PR A4
@@ -105,6 +115,7 @@ const MyResults = () => {
       setResults(Array.isArray(data.results) ? data.results : []);
       setWithheld(Array.isArray(data.withheldResults) ? data.withheldResults : []);
       setGpa(typeof data.gpa === "number" ? data.gpa : null);
+      setSessions(Array.isArray(data.sessions) ? data.sessions : []); // PR A5
       if (typeof data.gpaScale === "number") setGpaScale(data.gpaScale);
       const ev = eligRes?.data?.evaluation ?? null;
       setElig(ev); // PR A2 (G2)
@@ -150,7 +161,7 @@ const MyResults = () => {
           <div className="grid gap-4 md:grid-cols-3">
             <Card className="md:col-span-1">
               <CardHeader>
-                <CardDescription>Current GPA</CardDescription>
+                <CardDescription>Cumulative GPA</CardDescription>
                 <CardTitle className="flex items-center gap-2 text-4xl">
                   <Award className="h-7 w-7 text-primary" />
                   {gpa === null ? "-" : gpa.toFixed(2)}
@@ -162,6 +173,21 @@ const MyResults = () => {
                   {results.length} graded course{results.length === 1 ? "" : "s"}
                   {totalCredits > 0 ? " · " + totalCredits + " credit units" : ""}
                 </p>
+                {sessions.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {sessions.map((s) => (
+                      <div key={s.academicYearId ?? s.name} className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">{s.name}</span>
+                        <span className="font-medium">
+                          {s.gpa.toFixed(2)}
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            ({s.courseCount} course{s.courseCount === 1 ? "" : "s"})
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
             <Card className="md:col-span-2">

@@ -185,16 +185,40 @@ export const getMyResults = async (req: Request, res: Response) => {
     // Students only ever see RELEASED results (G2 will gate this harder).
     const grades: any[] = await CourseGrade.find({ student: user._id, released: true })
       .populate("course", "name code courseID creditUnits")
-      .populate("class", "name");
+      .populate("class", "name")
+      .populate("academicYear", "name");
     const gpa = computeGpa(
       grades.map((g) => ({ gradePoints: g.gradePoints, creditUnits: g.creditUnits }))
     );
+    // PR A5 — per-session GPA split; the headline gpa stays cumulative.
+    const sessionMap = new Map<string, { id: string | null; name: string; list: Array<{ gradePoints: number; creditUnits: number }> }>();
+    for (const g of grades) {
+      const yearId = g.academicYear ? idStr(g.academicYear._id ?? g.academicYear) : null;
+      const key = yearId ?? "none";
+      if (!sessionMap.has(key)) {
+        sessionMap.set(key, {
+          id: yearId,
+          name: g.academicYear?.name ?? "Unassigned",
+          list: [],
+        });
+      }
+      sessionMap.get(key)!.list.push({ gradePoints: g.gradePoints, creditUnits: g.creditUnits });
+    }
+    const sessions = Array.from(sessionMap.values())
+      .map((s) => ({
+        academicYearId: s.id,
+        name: s.name,
+        gpa: computeGpa(s.list),
+        courseCount: s.list.length,
+        creditUnits: s.list.reduce((sum, r) => sum + (r.creditUnits || 1), 0),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
     // PR G2: withheld results are listed (with reasons, no scores) so the
     // student knows what to clear.
     const withheld: any[] = await CourseGrade.find({ student: user._id, withheld: true })
       .populate("course", "name code courseID")
       .select("course withheld withheldReasons");
-    res.json({ results: grades, gpa, gpaScale: DEFAULT_GRADING_POLICY.gpaScale, withheldResults: withheld });
+    res.json({ results: grades, gpa, cumulativeGpa: gpa, gpaScale: DEFAULT_GRADING_POLICY.gpaScale, sessions, withheldResults: withheld });
   } catch (err) {
     res.status(500).json({ status: "Error!", message: (err as Error).message });
   }
@@ -223,6 +247,97 @@ export const getMyBreakdown = async (req: Request, res: Response) => {
     }
     const breakdown = await studentAssessmentBreakdown(idStr(user._id));
     res.json(breakdown);
+  } catch (err) {
+    res.status(500).json({ status: "Error!", message: (err as Error).message });
+  }
+};
+
+
+// PR A5 — admin report cards: per-student session GPA split + cumulative GPA
+// for one class (released results only). The CSV/Excel and print-to-PDF
+// exports are generated client-side from this payload.
+export const getClassReportCards = async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    if (user?.role !== "admin") {
+      return res.status(403).json({ status: "Error!", message: "Only admins can export report cards" });
+    }
+    const classId = req.query?.classId as string | undefined;
+    if (!classId) {
+      return res.status(400).json({ status: "Error!", message: "classId query parameter is required" });
+    }
+    const grades: any[] = await CourseGrade.find({ class: classId, released: true })
+      .populate("student", "name idNumber")
+      .populate("course", "name code courseID")
+      .populate("class", "name")
+      .populate("academicYear", "name");
+    const byStudent = new Map<string, {
+      _id: string;
+      name: string;
+      idNumber: string;
+      className: string | null;
+      courses: any[];
+    }>();
+    for (const g of grades) {
+      const sid = idStr(g.student?._id ?? g.student);
+      if (!byStudent.has(sid)) {
+        byStudent.set(sid, {
+          _id: sid,
+          name: g.student?.name ?? "Unknown student",
+          idNumber: g.student?.idNumber ?? "",
+          className: g.class?.name ?? null,
+          courses: [],
+        });
+      }
+      byStudent.get(sid)!.courses.push({
+        courseId: idStr(g.course?._id ?? g.course),
+        courseCode: g.course?.code ?? g.course?.courseID ?? "",
+        courseName: g.course?.name ?? "",
+        session: g.academicYear?.name ?? "Unassigned",
+        creditUnits: g.creditUnits,
+        weightedPercent: g.weightedPercent,
+        letter: g.letter,
+        gradePoints: g.gradePoints,
+        passed: g.passed,
+      });
+    }
+    const students = Array.from(byStudent.values())
+      .map((s) => {
+        const classSessionMap = new Map<string, Array<{ gradePoints: number; creditUnits: number }>>();
+        for (const c of s.courses) {
+          if (!classSessionMap.has(c.session)) classSessionMap.set(c.session, []);
+          classSessionMap.get(c.session)!.push({ gradePoints: c.gradePoints, creditUnits: c.creditUnits });
+        }
+        const sessions = Array.from(classSessionMap.entries())
+          .map(([name, list]) => ({
+            name,
+            gpa: computeGpa(list),
+            courseCount: list.length,
+            creditUnits: list.reduce((sum, r) => sum + (r.creditUnits || 1), 0),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const cumulativeGpa = computeGpa(
+          s.courses.map((c) => ({ gradePoints: c.gradePoints, creditUnits: c.creditUnits }))
+        );
+        return {
+          _id: s._id,
+          name: s.name,
+          idNumber: s.idNumber,
+          className: s.className,
+          sessions,
+          cumulativeGpa,
+          totalCredits: s.courses.reduce((sum, c) => sum + (c.creditUnits || 1), 0),
+          courses: s.courses.sort((a, b) =>
+            (a.session + a.courseName).localeCompare(b.session + b.courseName)
+          ),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.json({
+      className: grades[0]?.class?.name ?? null,
+      gpaScale: DEFAULT_GRADING_POLICY.gpaScale,
+      students,
+    });
   } catch (err) {
     res.status(500).json({ status: "Error!", message: (err as Error).message });
   }
